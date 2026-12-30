@@ -305,3 +305,58 @@ fn only_an_explicit_empty_list_counts_as_missing_on_success() {
         }
     });
 }
+
+#[test]
+fn attestation_policy_parse_handles_valid_values_and_rejects_typos() {
+    for (raw, expected) in [
+        (None, AttestationPolicy::VerifyIfPresent),
+        (Some(""), AttestationPolicy::VerifyIfPresent),
+        (Some("   "), AttestationPolicy::VerifyIfPresent),
+        (Some("if-present"), AttestationPolicy::VerifyIfPresent),
+        (Some("IF-PRESENT"), AttestationPolicy::VerifyIfPresent),
+        (Some("1"), AttestationPolicy::Required),
+        (Some("true"), AttestationPolicy::Required),
+        (Some("yes"), AttestationPolicy::Required),
+        (Some("required"), AttestationPolicy::Required),
+        (Some("  REQUIRED "), AttestationPolicy::Required),
+        (Some("0"), AttestationPolicy::Off),
+        (Some("false"), AttestationPolicy::Off),
+        (Some("no"), AttestationPolicy::Off),
+        (Some("off"), AttestationPolicy::Off),
+    ] {
+        assert_eq!(
+            AttestationPolicy::parse(raw).unwrap(),
+            expected,
+            "raw={raw:?}"
+        );
+    }
+
+    for typo in [
+        "require",
+        "strict",
+        "on",
+        "always",
+        "disabled",
+        "if_present",
+    ] {
+        let err = AttestationPolicy::parse(Some(typo))
+            .expect_err(&format!("typo '{typo}' must fail closed"));
+        assert!(
+            err.to_string()
+                .contains("invalid MESH_LLM_REQUIRE_ATTESTATION"),
+            "unexpected error for '{typo}': {err:#}"
+        );
+    }
+}
+
+#[test]
+fn decode_bundle_bytes_rejects_oversized_snappy_header() {
+    // Raw Snappy varint header declaring 16 MiB uncompressed (0x80 0x80 0x80 0x08).
+    let oversized_snappy = [0x80u8, 0x80, 0x80, 0x08, 0x00];
+    let err = decode_bundle_bytes(&oversized_snappy, Some("application/x-snappy"))
+        .expect_err("oversized snappy header must be rejected before allocation");
+    assert!(
+        err.to_string().contains("exceeding maximum allowed size"),
+        "unexpected error: {err:#}"
+    );
+}

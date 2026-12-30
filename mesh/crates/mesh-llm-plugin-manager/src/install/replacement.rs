@@ -180,7 +180,7 @@ async fn prepare_resolved_plugin(
         release_client.http_client(),
         &verified_sha256,
         &attestation_target,
-        mesh_llm_system::attestation::AttestationPolicy::from_env(),
+        mesh_llm_system::attestation::AttestationPolicy::from_env()?,
     )
     .await;
     if let Err(err) = attestation_result {

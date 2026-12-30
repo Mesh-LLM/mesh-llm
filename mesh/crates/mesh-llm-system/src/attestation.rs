@@ -8,8 +8,8 @@
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use sigstore_verify::trust_root::{SIGSTORE_PRODUCTION_TRUSTED_ROOT, TrustedRoot};
-use sigstore_verify::types::{Artifact, ArtifactDigest, Bundle, Sha256Hash};
-use sigstore_verify::{SubjectAltName, VerificationPolicy, Verifier};
+use sigstore_verify::types::{Artifact, ArtifactDigest, Bundle, Sha256Hash, SignatureContent};
+use sigstore_verify::{Error as VerifyError, SubjectAltName, VerificationPolicy, Verifier};
 use std::sync::OnceLock;
 
 /// GitHub Actions OIDC issuer required for GitHub Artifact Attestations.
@@ -20,13 +20,20 @@ pub const SLSA_PROVENANCE_V1_PREDICATE: &str = "https://slsa.dev/provenance/v1";
 
 /// Environment variable overriding the default attestation policy.
 ///
-/// - `1` / `true`: require a valid attestation (`AttestationPolicy::Required`)
-/// - `0` / `false`: skip attestation checks (`AttestationPolicy::Off`)
-/// - unset / empty: verify whenever an attestation exists (`AttestationPolicy::VerifyIfPresent`)
+/// - `1` / `true` / `yes` / `required`: require a valid attestation (`AttestationPolicy::Required`)
+/// - `0` / `false` / `no` / `off`: skip attestation checks (`AttestationPolicy::Off`)
+/// - unset / empty / `if-present`: verify whenever an attestation exists (`AttestationPolicy::VerifyIfPresent`)
+/// - any other value or invalid UTF-8: returns an error (fails closed)
 pub const REQUIRE_ATTESTATION_ENV: &str = "MESH_LLM_REQUIRE_ATTESTATION";
 
 /// Default GitHub REST API base URL.
 const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
+
+/// Maximum accepted raw HTTP response size for a Sigstore bundle (4 MiB).
+const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum accepted uncompressed Snappy payload size for a Sigstore bundle (4 MiB).
+const MAX_DECOMPRESSED_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Enforcement mode for GitHub Artifact Attestation checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,16 +48,31 @@ pub enum AttestationPolicy {
 }
 
 impl AttestationPolicy {
+    /// Parse an attestation policy value (e.g. from `MESH_LLM_REQUIRE_ATTESTATION`).
+    pub fn parse(raw: Option<&str>) -> Result<Self> {
+        let Some(raw) = raw else {
+            return Ok(Self::VerifyIfPresent);
+        };
+        let normalized = raw.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "" | "if-present" => Ok(Self::VerifyIfPresent),
+            "1" | "true" | "yes" | "required" => Ok(Self::Required),
+            "0" | "false" | "no" | "off" => Ok(Self::Off),
+            _ => bail!(
+                "invalid {REQUIRE_ATTESTATION_ENV} value '{raw}'; expected one of: \
+                 1/true/yes/required, 0/false/no/off, if-present, or empty"
+            ),
+        }
+    }
+
     /// Resolve the default policy from `MESH_LLM_REQUIRE_ATTESTATION`.
-    pub fn from_env() -> Self {
-        match std::env::var(REQUIRE_ATTESTATION_ENV)
-            .ok()
-            .map(|v| v.trim().to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("1" | "true" | "yes" | "required") => Self::Required,
-            Some("0" | "false" | "no" | "off") => Self::Off,
-            _ => Self::VerifyIfPresent,
+    pub fn from_env() -> Result<Self> {
+        match std::env::var(REQUIRE_ATTESTATION_ENV) {
+            Ok(value) => Self::parse(Some(&value)),
+            Err(std::env::VarError::NotPresent) => Self::parse(None),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                bail!("{REQUIRE_ATTESTATION_ENV} contains invalid UTF-8")
+            }
         }
     }
 }
@@ -173,6 +195,12 @@ struct GitHubAttestationRecord {
     bundle_url: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct InTotoStatementHeader {
+    #[serde(rename = "predicateType")]
+    predicate_type: String,
+}
+
 fn bundled_production_verifier() -> Result<&'static Verifier> {
     static VERIFIER: OnceLock<std::result::Result<Verifier, String>> = OnceLock::new();
     VERIFIER
@@ -192,16 +220,49 @@ async fn refreshed_production_verifier() -> Result<Verifier> {
     Verifier::new(&root).context("initialize Sigstore verifier from TUF trusted root")
 }
 
+/// Returns true when a verification failure could plausibly be caused by a stale
+/// bundled Sigstore trust root (rotated Fulcio/Rekor/TSA keys) rather than an
+/// identity mismatch, wrong artifact digest, or malformed bundle.
+fn should_retry_with_tuf(err: &anyhow::Error) -> bool {
+    let Some(verify_err) = err.downcast_ref::<VerifyError>() else {
+        return false;
+    };
+    matches!(
+        verify_err,
+        VerifyError::Certificate(_)
+            | VerifyError::TransparencyLog(_)
+            | VerifyError::Timestamp(_)
+            | VerifyError::InvalidTrustRoot(_)
+            | VerifyError::TrustRoot(_)
+            | VerifyError::Crypto(_)
+    )
+}
+
 /// Decode a Sigstore bundle payload returned by GitHub's attestation store.
 ///
 /// GitHub serves `bundle_url` blobs either as plain UTF-8 JSON or raw Snappy
 /// (`Content-Type: application/x-snappy`).
 pub fn decode_bundle_bytes(bytes: &[u8], content_type: Option<&str>) -> Result<String> {
+    if bytes.len() > MAX_BUNDLE_BYTES {
+        bail!(
+            "Sigstore bundle payload ({} bytes) exceeds maximum allowed size ({MAX_BUNDLE_BYTES} bytes)",
+            bytes.len()
+        );
+    }
+
     let is_snappy = content_type
         .map(|ct| ct.to_ascii_lowercase().contains("snappy"))
         .unwrap_or(false);
 
     if is_snappy || (!bytes.is_empty() && bytes[0] != b'{' && !bytes[0].is_ascii_whitespace()) {
+        let decompressed_len = snap::raw::decompress_len(bytes)
+            .context("read snappy uncompressed length for Sigstore bundle")?;
+        if decompressed_len > MAX_DECOMPRESSED_BUNDLE_BYTES {
+            bail!(
+                "snappy-encoded Sigstore bundle declares uncompressed size {decompressed_len} bytes, \
+                 exceeding maximum allowed size ({MAX_DECOMPRESSED_BUNDLE_BYTES} bytes)"
+            );
+        }
         let mut decoder = snap::raw::Decoder::new();
         let decompressed = decoder
             .decompress_vec(bytes)
@@ -240,6 +301,8 @@ fn verify_bundle_with_verifier(
         .verify(artifact, &bundle, &policy)
         .context("Sigstore bundle cryptographic verification failed")?;
 
+    validate_slsa_provenance_predicate(&bundle)?;
+
     let identity = match result.identity() {
         Some(SubjectAltName::Uri(uri)) => uri.clone(),
         Some(other) => bail!("unexpected Fulcio certificate SAN type: {other:?}"),
@@ -252,6 +315,21 @@ fn verify_bundle_with_verifier(
 
     validate_github_identity(&identity, target)?;
     Ok(VerifiedAttestation { identity, issuer })
+}
+
+fn validate_slsa_provenance_predicate(bundle: &Bundle) -> Result<()> {
+    let SignatureContent::DsseEnvelope(envelope) = &bundle.content else {
+        bail!("verified Sigstore bundle is not a DSSE in-toto attestation envelope");
+    };
+    let statement: InTotoStatementHeader = serde_json::from_slice(envelope.payload.as_bytes())
+        .context("parse verified in-toto attestation statement")?;
+    if statement.predicate_type != SLSA_PROVENANCE_V1_PREDICATE {
+        bail!(
+            "verified attestation predicateType '{}' does not match expected '{SLSA_PROVENANCE_V1_PREDICATE}'",
+            statement.predicate_type
+        );
+    }
+    Ok(())
 }
 
 fn validate_github_identity(identity: &str, target: &AttestationTarget) -> Result<()> {
@@ -344,21 +422,25 @@ pub async fn fetch_and_verify_github_attestation(
     let mut last_error: Option<anyhow::Error> = None;
     let mut tuf_verifier: Option<Verifier> = None;
     let mut tuf_attempted = false;
+    let require_https_bundle_url = target.api_base_url.is_none();
     for record in &payload.attestations {
-        let bundle_json = match resolve_record_bundle_json(client, record).await {
-            Ok(json) => json,
-            Err(err) => {
-                last_error = Some(err);
-                continue;
-            }
-        };
+        let bundle_json =
+            match resolve_record_bundle_json(client, record, require_https_bundle_url).await {
+                Ok(json) => json,
+                Err(err) => {
+                    last_error = Some(err);
+                    continue;
+                }
+            };
         match verify_bundle_for_sha256(sha256_hex, &bundle_json, target) {
             Ok(verified) => return Ok(AttestationOutcome::Verified(verified)),
             Err(err) => {
                 // If the bundled Sigstore trusted root is older than a rotated
-                // Rekor/Fulcio key, refresh via TUF once (skip when using a
-                // custom test API base URL so offline tests never hit the network).
-                if target.api_base_url.is_none() {
+                // Rekor/Fulcio key, refresh via TUF once — but only on crypto or
+                // trust-root errors (not identity/digest/parse failures), and
+                // skip when using a custom test API base URL so offline tests
+                // never hit the network.
+                if target.api_base_url.is_none() && should_retry_with_tuf(&err) {
                     if !tuf_attempted {
                         tuf_attempted = true;
                         match refreshed_production_verifier().await {
@@ -368,11 +450,19 @@ pub async fn fetch_and_verify_github_attestation(
                             }
                         }
                     }
-                    if let Some(ref verifier) = tuf_verifier
-                        && let Ok(verified) =
-                            verify_bundle_with_verifier(verifier, sha256_hex, &bundle_json, target)
-                    {
-                        return Ok(AttestationOutcome::Verified(verified));
+                    if let Some(ref verifier) = tuf_verifier {
+                        match verify_bundle_with_verifier(
+                            verifier,
+                            sha256_hex,
+                            &bundle_json,
+                            target,
+                        ) {
+                            Ok(verified) => return Ok(AttestationOutcome::Verified(verified)),
+                            Err(retry_err) => {
+                                last_error = Some(retry_err);
+                                continue;
+                            }
+                        }
                     }
                 }
                 last_error = Some(err);
@@ -413,6 +503,7 @@ fn handle_missing_attestation(
 async fn resolve_record_bundle_json(
     client: &reqwest::Client,
     record: &GitHubAttestationRecord,
+    require_https: bool,
 ) -> Result<String> {
     if let Some(bundle) = &record.bundle {
         return serde_json::to_string(bundle).context("serialize inline Sigstore bundle");
@@ -420,7 +511,10 @@ async fn resolve_record_bundle_json(
     let Some(bundle_url) = record.bundle_url.as_deref() else {
         bail!("GitHub attestation record has neither inline bundle nor bundle_url");
     };
-    let response = client
+    if require_https && !bundle_url.starts_with("https://") {
+        bail!("refusing non-HTTPS Sigstore bundle_url: {bundle_url}");
+    }
+    let mut response = client
         .get(bundle_url)
         .header(reqwest::header::USER_AGENT, "mesh-llm")
         .send()
@@ -432,14 +526,30 @@ async fn resolve_record_bundle_json(
             response.status()
         );
     }
+    if let Some(content_length) = response.content_length()
+        && content_length > MAX_BUNDLE_BYTES as u64
+    {
+        bail!(
+            "Sigstore bundle response ({content_length} bytes) exceeds maximum allowed size ({MAX_BUNDLE_BYTES} bytes)"
+        );
+    }
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let bytes = response
-        .bytes()
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .context("read Sigstore bundle response bytes")?;
+        .context("read Sigstore bundle response bytes")?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_BUNDLE_BYTES {
+            bail!(
+                "Sigstore bundle response exceeds maximum allowed size ({MAX_BUNDLE_BYTES} bytes)"
+            );
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     decode_bundle_bytes(&bytes, content_type.as_deref())
 }

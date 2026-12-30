@@ -670,7 +670,7 @@ async fn verify_release_asset_attestation(
         client,
         expected_sha256,
         &target,
-        crate::attestation::AttestationPolicy::from_env(),
+        crate::attestation::AttestationPolicy::from_env()?,
     )
     .await
     .with_context(|| {

@@ -637,6 +637,7 @@ jobs:
         with:
           subject-path: |
             release-artifacts/*.tar.gz
+            release-artifacts/*.tgz
             release-artifacts/*.zip
             release-artifacts/release-assets.sha256
           predicate-type: https://slsa.dev/provenance/v1
