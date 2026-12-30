@@ -1,39 +1,50 @@
 ---
 title: "Public Mesh"
-description: "Public Mesh"
+description: "Join a publicly listed mesh as a client or a serving node."
 ---
 
 # Public Mesh
 
-Use the public mesh to discover and connect to publicly advertised nodes through Nostr. Publishing discovery information to Nostr makes it public, with or without a mesh name. A name helps people find a mesh; it does not restrict who can join.
-
-A **private mesh** restricts membership through enforced
-[admission control](/docs/meshes/private-meshes/#restrict-membership). Publishing
-discovery information does not remove that policy, and withholding a name does
-not create one.
-
-Join as a serving node:
-
-```sh
-mesh-llm serve --auto
-```
-
-Join as an API-only client:
+Use public discovery to find a mesh through Nostr. To send requests
+without serving a local model, start a client.
 
 ```sh
 mesh-llm client --auto
 ```
 
-Open the console:
+To offer compute, run a serving node instead. Pick one of these commands
+per machine so the API and console ports are free.
 
-```text
-http://localhost:3131
+```sh
+mesh-llm serve --auto
 ```
 
-Point OpenAI-compatible tools at:
+Open [the console](http://localhost:3131) to see peers and available models.
+Use `http://localhost:9337/v1` as the base URL for OpenAI-compatible tools.
 
-```text
-http://localhost:9337/v1
+## How discovery works
+
+`--auto` searches published meshes and tries to join a suitable candidate.
+A configured invite token takes precedence over discovery. If no suitable
+mesh is listed, a serving node can start a new one. A node using public
+discovery can take over publishing a missing listing.
+
+Publishing reveals discovery information. A mesh name helps people find
+the listing. [Admission control](/docs/meshes/private-meshes/#restrict-membership)
+determines who can participate. To keep specific requests on your own nodes,
+see [private routing](/docs/meshes/private-routing/).
+
+## If no chat model appears
+
+A client needs an available provider. A serving node may download a model,
+but the default on small machines can be a [decision model](/docs/capabilities/system-one-api/)
+that does not answer chat requests. To serve a particular chat model,
+supply `--model` when you start the node.
+
+```sh
+mesh-llm serve --auto --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
-For predictable first-run behavior on your own hardware, use the [Quickstart](/docs/getting-started/) single-node setup instead.
+If you just want to test your own hardware, follow the [quickstart](/docs/getting-started/).
+See [mesh workflows](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md#try-the-public-mesh)
+for model defaults and the [CLI reference](/docs/reference/cli/) for discovery flags.
