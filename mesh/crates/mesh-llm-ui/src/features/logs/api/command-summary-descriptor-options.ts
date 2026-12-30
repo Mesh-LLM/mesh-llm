@@ -64,6 +64,7 @@ export const SKILLS_INSTALL_CONFLICTS = [['--agent', '--all']] as const
 export const MODEL_SEARCH_CONFLICTS = [['--gguf', '--mlx']] as const
 export const TUNE_CONFLICTS = [
   ['--model', '--models'],
+  ['--apply', '--launch-args'],
   ['--no-speculative-tune', '--speculative-types'],
   ['--no-speculative-tune', '--spec-draft-models'],
   ['--no-speculative-tune', '--spec-draft-max-tokens'],

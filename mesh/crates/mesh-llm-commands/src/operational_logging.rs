@@ -522,7 +522,7 @@ mod tests {
             "--spec-ngram-max",
             "1",
             "--apply",
-            "--launch-args",
+            "--replace-existing",
             "--debug-telemetry",
         ]);
         let recording = Arc::new(std::sync::Mutex::new(Vec::new()));

@@ -57,6 +57,10 @@ impl TuneField {
                 ConfigPath::from_fields(["models", "<model-ref>", "hardware", "n_cpu_moe"]),
                 TuneFieldSupport::Writable,
             ),
+            Self::Speculative => (
+                ConfigPath::from_fields(["models", "<model-ref>", "speculative"]),
+                TuneFieldSupport::Writable,
+            ),
             Self::TensorSplit => (
                 ConfigPath::from_fields(["models", "<model-ref>", "hardware", "tensor_split"]),
                 TuneFieldSupport::Unsupported,
