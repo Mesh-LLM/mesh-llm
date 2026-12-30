@@ -67,6 +67,21 @@ pub struct SharedServingStatus {
     pub memberships: Vec<MembershipStatus>,
 }
 
+/// Options for the one local model of this host.
+///
+/// `for_direct_gguf` assumes native MTP. A model without its own MTP heads gains
+/// nothing from that, and concurrent requests lose decode batching. So decide by
+/// the model, like the default of ordinary serving.
+fn load_options(config: &SharedServingConfig) -> SkippyModelLoadOptions {
+    let mut options = SkippyModelLoadOptions::for_direct_gguf(&config.model_id, &config.model_path)
+        .with_ctx_size(config.context_size)
+        .with_generation_concurrency(config.concurrency);
+    options.n_gpu_layers = config.gpu_layers;
+    options.native_mtp_enabled =
+        skippy_model_artifact::gguf::supports_native_mtp(&config.model_path);
+    options
+}
+
 /// Dropping or pausing one attachment never drops the model. Only this host
 /// owns its lifetime; mesh model-election and stage-control loops are absent.
 pub struct SharedServingHost {
@@ -90,11 +105,7 @@ impl SharedServingHost {
     pub async fn load(config: SharedServingConfig) -> Result<Arc<Self>> {
         config.validate()?;
         let lock = lock_state(&config)?;
-        let mut options =
-            SkippyModelLoadOptions::for_direct_gguf(&config.model_id, &config.model_path)
-                .with_ctx_size(config.context_size)
-                .with_generation_concurrency(config.concurrency);
-        options.n_gpu_layers = config.gpu_layers;
+        let options = load_options(&config);
         let native = tokio::task::spawn_blocking(move || {
             // This opt-in CLI/SDK path does not run ordinary mesh startup.
             // Resolve only an installed/bundled runtime; never inherit another

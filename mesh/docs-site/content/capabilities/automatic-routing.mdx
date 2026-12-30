@@ -16,9 +16,9 @@ curl -s http://localhost:9337/v1/chat/completions \
 ```
 
 `mesh` is the canonical automatic directive — `auto` still works as a
-[deprecated alias](#auto-is-deprecated). Naming a model explicitly
-(`"model": "unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL"`) always routes to that
-model and is unaffected by anything on this page.
+[deprecated alias](#auto-is-deprecated). To bypass automatic selection, use
+the exact ID of a concrete model from `GET /v1/models`. If that model is
+unavailable, Mesh won't substitute another one.
 
 ## What you get
 
@@ -39,8 +39,10 @@ but never to another model.
 If you send an image and **no** online model supports image input, the request
 fails with `422` rather than quietly answering the text part of your question.
 
-Once a streamed response has started, it cannot be retried elsewhere — if that
-machine disappears mid-answer, the response is cut short.
+By default, losing a machine mid-stream cuts the answer short. With
+`MESH_LLM_STREAM_RESUME=1` on the routing node, an eligible plain-text
+chat stream can resume once on another machine serving the same model.
+The continuation may differ from what the original machine would have produced.
 
 ## Domain-specialist routing
 
@@ -60,7 +62,7 @@ turns so prompt caches stay warm; a domain-specific turn detours to the
 specialist for that turn and the next general turn returns to the same
 generalist.
 
-Every `mesh` request still runs **one** generation on the chosen model. If no
+Core routing runs one generation on the chosen model. If no
 eligible `system_one` model is online, or if a decision peer is unreachable (it
 is skipped on a short 5-second timeout and cooled down for 30 seconds), `mesh`
 routes directly to the generalist without failing the request. Under
@@ -74,20 +76,22 @@ Known specialist families (`MedGemma`, `BioMistral`, `OpenBioLLM`, `Meditron`,
 model identity and GGUF metadata, while larger general-capable models such as
 `SaulLM-54B` remain generalists unless configured otherwise.
 
-You can declare or override specialties per model in `~/.mesh-llm/config.toml`:
+Declare or override specialties per model in `~/.mesh-llm/config.toml`.
+This example uses a generalist, a specialist, and a decision model. Choose
+models that fit your hardware.
 
 ```toml
 [[models]]
-model = "google/gemma-4-26B-A4B-it-GGUF"
+model = "unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M"
 
 [[models]]
-model = "google/medgemma-27b-it-GGUF"
+model = "unsloth/medgemma-27b-it-GGUF:Q4_K_M"
 specialties = [
   { domain = "medical", scope = "clinical medicine and calculations", description = "Biomedical and clinical case reasoning" }
 ]
 
 [[models]]
-model = "ggml-org/Clef-Flash-GGUF"
+model = "meshllm/laya-multilingual-F16-GGUF"
 ```
 
 To treat a curated specialist model as an ordinary generalist in automatic
@@ -95,7 +99,7 @@ routing, set an explicit empty array:
 
 ```toml
 [[models]]
-model = "google/medgemma-27b-it-GGUF"
+model = "unsloth/medgemma-27b-it-GGUF:Q4_K_M"
 specialties = []
 ```
 
@@ -121,7 +125,7 @@ only one placement is eligible, or every eligible one is small (under 10B) or
 of unknown size, the
 plugin answers from one model and sends no `x-moa-*` headers. Streaming,
 image/audio/file requests and named models still use a single model. See
-`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps. A model served
+[the committee evaluation](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/evals/moa-openrouter/RESULTS.md) for when a committee helps. A model served
 through a plugin has a known size only when its endpoint's `/v1/models` entry
 states `parameter_count_b` ([Developing plugins](/docs/plugins/developing-plugins/)).
 
@@ -146,37 +150,35 @@ file, since an append already in progress finishes there. The record format is d
 
 ## Discovering what is available
 
-`mesh` appears in `/v1/models` whenever the node can serve anything, so you can
-send it without checking first.
+By default, `mesh` appears in `/v1/models` when a chat model is available.
+A node serving only non-chat tasks can return an empty list.
 
 ```sh
 curl -s http://localhost:9337/v1/models | jq '.data[].id'
 ```
 
-The `mesh` entry advertises the combined capabilities of the mesh: if any online
-model accepts images, `mesh` reports vision support, because an image request
-will be routed to that model.
+The OpenAI list only includes standard model fields. To check for image
+support, inspect the individual providers in the
+[Mesh model catalog](/docs/capabilities/model-discovery/). The automatic
+`mesh` entry doesn't aggregate their capabilities.
 
 ## Choosing a model yourself
 
-Automatic routing deliberately does not accept "give me a big one" or "give me a
-cheap one". Those are preferences only you can weigh, and the Mesh catalog gives
-you what you need to act on them. Ask it for the chat models that can answer now:
+If you need a specific model size, query the catalog for available chat
+models before you send a request.
 
 ```sh
 curl -s 'http://localhost:9337/mesh/v1/models?kind=llm&available=true'
 ```
 
-The `metadata` of an entry can have `parameter_count_b`, `parameter_size`, and
-`quant`, and each of its `providers` a `runtime.context_length`. A missing field,
-or a limit of `0`, means that the value is not known. Mesh chooses the provider, so
-for the context, take the smallest limit among the providers whose `available` is
-`true`.
-`/v1/models` keeps to the OpenAI fields.
+Follow `next_cursor` with the same filters to see additional pages. Entries
+can include `metadata.parameter_count_b`, `metadata.parameter_size`, and
+`metadata.quant`. For context length, check `runtime.context_length` on each
+available `causal_generation` provider. Use the smallest limit when all are
+known. A missing limit or `0` means the provider's limit is unknown.
 
-So a client that wants the largest model sorts the entries that have a size and
-sends that model's name. That keeps preference-picking in your hands, where the intent is,
-and keeps `mesh` focused on serving whatever you send as well as it can.
+For example, to choose the largest model with a known parameter count, sort
+by `metadata.parameter_count_b` and send the selected entry's `id` as `model`.
 
 ## `auto` is deprecated
 

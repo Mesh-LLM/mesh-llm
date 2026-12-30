@@ -43,8 +43,8 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
 # that every icon update is a reviewed change to this script. The digest is
 # the one GitHub's release metadata gives for the asset.
 $TrayRepo = "Mesh-LLM/mesh-llm-tray"
-$TrayVersion = "v0.2.2"
-$TraySha256 = "bda66c35404fd59ed1f7482dfb6d5332b7488a30494ef3943da70ee3bea1ae10"
+$TrayVersion = "v0.4.6"
+$TraySha256 = "b0450c39b9e23471d2b98ca0c1eb548c80a0c1e34b5dafe02ea57bc57ae67b6d"
 $TrayExeName = "mesh-llm-tray.exe"
 $TrayRecordName = "mesh-llm-tray.path"
 
@@ -790,24 +790,47 @@ function Add-InstallDirToPath {
         return $false
     }
 
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $parts = @()
-    if ($userPath) {
-        $parts = $userPath -split ";"
-    }
-
-    foreach ($part in $parts) {
-        if ($part.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
-            return $false
+    # Read and write the value as it is stored. [Environment]'s functions
+    # expand %USERPROFILE% and the like, then save the result as plain text.
+    $key = Open-UserEnvironmentKey
+    try {
+        $userPath = $key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        if ($key.GetValueNames() -contains "Path") {
+            $kind = $key.GetValueKind("Path")
         }
-    }
+        # Compare with what Windows reads: it expands variables in this type only.
+        $directories = $userPath
+        if ($kind -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+            $directories = [Environment]::ExpandEnvironmentVariables($userPath)
+        }
+        foreach ($directory in ($directories -split ";")) {
+            if ($directory.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
+                return $false
+            }
+        }
 
-    $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
+        $key.SetValue("Path", $newPath, $kind)
+    } finally {
+        $key.Dispose()
+    }
+    Send-EnvironmentChange
     $env:Path = "$InstallDir;$env:Path"
     Write-Host "Added $InstallDir to your user Path."
     Write-Host "Open a new PowerShell session before running mesh-llm from PATH."
     return $true
+}
+
+function Open-UserEnvironmentKey {
+    return [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+}
+
+# Tell Explorer and other running programs to read the user's variables again,
+# so new terminals get the new Path. Writing the registry does not do it;
+# removing a variable does, even one that does not exist.
+function Send-EnvironmentChange {
+    [Environment]::SetEnvironmentVariable("MESH_LLM_INSTALL_REFRESH", [System.Management.Automation.Language.NullString]::Value, "User")
 }
 
 $ConsoleLauncherName = "mesh-llm-console.ps1"
@@ -1049,6 +1072,15 @@ function Install-Tray {
     if ($NoTray) {
         return $null
     }
+    $trayDir = Get-TrayDir
+    $target = Join-Path $trayDir $TrayExeName
+    # Someone can have updated the icon since. That copy stays, and is not
+    # started here: only the pinned build is ever run.
+    if (Test-NewerTray -TrayPath $target) {
+        Write-Host "The MeshLLM icon in $trayDir is newer than $TrayVersion; keeping that copy."
+        Write-TrayRecord -TrayPath (Resolve-Path -LiteralPath $target).ProviderPath
+        return $null
+    }
     $url = "https://github.com/$TrayRepo/releases/download/$TrayVersion/$TrayExeName"
     $download = Join-Path $DownloadDir $TrayExeName
     Write-Host "Downloading $url"
@@ -1059,7 +1091,6 @@ function Install-Tray {
         throw "the downloaded icon does not match the SHA-256 pinned for $TrayVersion (got $actual)"
     }
 
-    $trayDir = Get-TrayDir
     New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
     $target = Join-Path (Resolve-Path -LiteralPath $trayDir).ProviderPath $TrayExeName
     # A running icon holds its file open. In an interactive session it is
@@ -1093,6 +1124,19 @@ function Install-Tray {
         Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
     }
     return $target
+}
+
+# Whether the icon in place is newer than the pinned one. Icons before 0.4.6
+# carry no version, which reads as 0.0.0.
+function Test-NewerTray {
+    param([string]$TrayPath)
+
+    if (-not (Test-Path -LiteralPath $TrayPath -PathType Leaf)) {
+        return $false
+    }
+    $file = (Get-Item -LiteralPath $TrayPath).VersionInfo
+    $installed = [version]::new($file.FileMajorPart, $file.FileMinorPart, $file.FileBuildPart)
+    return $installed -gt [version]($TrayVersion.TrimStart('v') -replace '-.*$')
 }
 
 function Set-TrayFileAtomically {

@@ -253,7 +253,7 @@ pub(crate) fn validate_optional_path(value: Option<&str>, path: &str) -> Diagnos
 /// absolute path also contains a `':'` immediately after the drive letter.
 /// Identifiers place the quantization marker *after* the last `/`, so this
 /// returns true only when the value contains a `:` that follows a `/`.
-pub(crate) fn looks_like_model_identifier(value: &str) -> bool {
+pub fn looks_like_model_identifier(value: &str) -> bool {
     let Some(colon) = value.rfind(':') else {
         return false;
     };

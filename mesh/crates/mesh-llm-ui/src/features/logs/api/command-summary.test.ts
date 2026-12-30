@@ -110,7 +110,9 @@ describe('command summary grammar', () => {
       'mesh-llm uninstall --purge-config --keep-config',
       'mesh-llm uninstall --keep-config --purge-config',
       'mesh-llm auth init --no-passphrase --keychain',
-      'mesh-llm auth init --keychain --no-passphrase'
+      'mesh-llm auth init --keychain --no-passphrase',
+      'mesh-llm benchmark tune --apply --launch-args',
+      'mesh-llm benchmark tune --launch-args --apply'
     ]
 
     for (const summary of malformedSummaries) {
