@@ -3,8 +3,8 @@
 use super::{TuneBenchmarkCandidate, TuneBenchmarkRunRequest, TuneBenchmarkSpeculativeCandidate};
 
 use crate::gpus::tune::{
-    TuneBoolOrAutoValue, TuneField, TuneFieldStatus, TuneFlashAttentionValue, TuneKvCacheType,
-    TunePlan, TuneRecommendedValue,
+    TuneApplyMode, TuneBoolOrAutoValue, TuneField, TuneFieldStatus, TuneFlashAttentionValue,
+    TuneKvCacheType, TunePlan, TuneRecommendedValue, preserved_value,
 };
 
 /// Generate benchmark candidates for a target.
@@ -18,20 +18,11 @@ pub(crate) fn benchmark_candidates(
     } else {
         unique_positive(request.ctx_sizes)
     };
-    let batches = if request.batch_sizes.is_empty() {
-        vec![default_model_fit_u32(request, prepared, TuneField::Batch).unwrap_or(512)]
-    } else {
-        unique_positive(request.batch_sizes)
-    };
-    let ubatches = if request.ubatch_sizes.is_empty() {
-        vec![default_model_fit_u32(request, prepared, TuneField::Ubatch).unwrap_or(128)]
-    } else {
-        unique_positive(request.ubatch_sizes)
-    };
-    let cache_type_k = recommended_cache_type(&prepared.plan, TuneField::CacheTypeK)
+    let batch_pairs = benchmark_batch_pairs(request, prepared);
+    let cache_type_k = default_cache_type(request, prepared, TuneField::CacheTypeK)
         .unwrap_or(TuneKvCacheType::Q8_0);
     let cache_type_v =
-        recommended_cache_type(&prepared.plan, TuneField::CacheTypeV).unwrap_or(cache_type_k);
+        default_cache_type(request, prepared, TuneField::CacheTypeV).unwrap_or(cache_type_k);
     let mmap_values = benchmark_mmap_values(request.mmap_values, &prepared.plan);
     let mlock_values = benchmark_mlock_values(request.mlock_values, &prepared.plan);
     let speculative_values = benchmark_speculative_values(request, prepared);
@@ -40,26 +31,21 @@ pub(crate) fn benchmark_candidates(
     let mut candidates = Vec::new();
     for &fa in &flash_attention_values {
         for ctx_size in &contexts {
-            for &batch in &batches {
-                for &ubatch in &ubatches {
-                    if ubatch > batch {
-                        continue;
-                    }
-                    for &mmap in &mmap_values {
-                        for &mlock in &mlock_values {
-                            for speculative in &speculative_values {
-                                candidates.push(TuneBenchmarkCandidate {
-                                    ctx_size: *ctx_size,
-                                    batch,
-                                    ubatch,
-                                    cache_type_k,
-                                    cache_type_v,
-                                    mmap,
-                                    mlock,
-                                    speculative: speculative.clone(),
-                                    flash_attention: fa,
-                                });
-                            }
+            for &(batch, ubatch) in &batch_pairs {
+                for &mmap in &mmap_values {
+                    for &mlock in &mlock_values {
+                        for speculative in &speculative_values {
+                            candidates.push(TuneBenchmarkCandidate {
+                                ctx_size: *ctx_size,
+                                batch,
+                                ubatch,
+                                cache_type_k,
+                                cache_type_v,
+                                mmap,
+                                mlock,
+                                speculative: speculative.clone(),
+                                flash_attention: fa,
+                            });
                         }
                     }
                 }
@@ -69,17 +55,98 @@ pub(crate) fn benchmark_candidates(
     candidates
 }
 
+/// Why a target has nothing to try.
+pub(crate) fn no_candidate_reason(
+    request: &TuneBenchmarkRunRequest<'_>,
+    prepared: &crate::gpus::tune_apply::PreparedTunePlan,
+) -> &'static str {
+    if benchmark_batch_pairs(request, prepared).is_empty() {
+        "no micro-batch size fits a batch size, among those given and those the config already sets; `--replace-existing` replaces the ones in the config"
+    } else if benchmark_speculative_values(request, prepared).is_empty() {
+        "the speculative options leave nothing to try; `draft` needs a draft model, which `--spec-draft-models` names"
+    } else {
+        "the values given leave no combination"
+    }
+}
+
+/// The batch and micro-batch sizes to try together. A micro-batch cannot exceed
+/// its batch, neither in the trial nor in the config `--apply` leaves behind,
+/// where a size the config already sets stays next to the measured one.
+fn benchmark_batch_pairs(
+    request: &TuneBenchmarkRunRequest<'_>,
+    prepared: &crate::gpus::tune_apply::PreparedTunePlan,
+) -> Vec<(u32, u32)> {
+    let kept = |field| {
+        (prepared.plan.apply_mode == TuneApplyMode::ApplyMissing)
+            .then(|| configured_model_fit_u32(request, prepared, field))
+            .flatten()
+    };
+    let kept_batch = kept(TuneField::Batch);
+    let kept_ubatch = kept(TuneField::Ubatch);
+    let batches = if request.batch_sizes.is_empty() {
+        let batch = default_model_fit_u32(request, prepared, TuneField::Batch).unwrap_or(512);
+        vec![batch.max(kept_ubatch.unwrap_or(batch))]
+    } else {
+        unique_positive(request.batch_sizes)
+    };
+    let ubatches = if request.ubatch_sizes.is_empty() {
+        let ubatch = default_model_fit_u32(request, prepared, TuneField::Ubatch).unwrap_or(128);
+        // The planned value can exceed a batch the config already sets.
+        let largest_batch = batches.iter().copied().max().unwrap_or(ubatch);
+        vec![
+            ubatch
+                .min(largest_batch)
+                .min(kept_batch.unwrap_or(largest_batch)),
+        ]
+    } else {
+        unique_positive(request.ubatch_sizes)
+    };
+
+    batches
+        .iter()
+        .flat_map(|&batch| ubatches.iter().map(move |&ubatch| (batch, ubatch)))
+        .filter(|&(batch, ubatch)| {
+            ubatch <= batch && kept_ubatch.unwrap_or(ubatch) <= kept_batch.unwrap_or(batch)
+        })
+        .collect()
+}
+
 pub(crate) fn default_model_fit_u32(
     request: &TuneBenchmarkRunRequest<'_>,
     prepared: &crate::gpus::tune_apply::PreparedTunePlan,
     field: TuneField,
 ) -> Option<u32> {
-    recommended_u32(&prepared.plan, field).or_else(|| {
-        preserved_model_fit_u32(
+    recommended_u32(&prepared.plan, field)
+        .or_else(|| configured_model_fit_u32(request, prepared, field))
+}
+
+fn configured_model_fit_u32(
+    request: &TuneBenchmarkRunRequest<'_>,
+    prepared: &crate::gpus::tune_apply::PreparedTunePlan,
+    field: TuneField,
+) -> Option<u32> {
+    preserved_model_fit_u32(
+        benchmark_model_entry(request.config, prepared),
+        request.config.defaults.as_ref(),
+        field,
+    )
+}
+
+fn default_cache_type(
+    request: &TuneBenchmarkRunRequest<'_>,
+    prepared: &crate::gpus::tune_apply::PreparedTunePlan,
+    field: TuneField,
+) -> Option<TuneKvCacheType> {
+    recommended_cache_type(&prepared.plan, field).or_else(|| {
+        let configured = preserved_value(
+            field,
             benchmark_model_entry(request.config, prepared),
             request.config.defaults.as_ref(),
-            field,
-        )
+        );
+        match configured {
+            Some(TuneRecommendedValue::KvCacheType(value)) => Some(value),
+            _ => None,
+        }
     })
 }
 

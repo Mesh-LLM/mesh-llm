@@ -43,8 +43,8 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
 # that every icon update is a reviewed change to this script. The digest is
 # the one GitHub's release metadata gives for the asset.
 $TrayRepo = "Mesh-LLM/mesh-llm-tray"
-$TrayVersion = "v0.2.2"
-$TraySha256 = "bda66c35404fd59ed1f7482dfb6d5332b7488a30494ef3943da70ee3bea1ae10"
+$TrayVersion = "v0.4.6"
+$TraySha256 = "b0450c39b9e23471d2b98ca0c1eb548c80a0c1e34b5dafe02ea57bc57ae67b6d"
 $TrayExeName = "mesh-llm-tray.exe"
 $TrayRecordName = "mesh-llm-tray.path"
 
@@ -1072,6 +1072,15 @@ function Install-Tray {
     if ($NoTray) {
         return $null
     }
+    $trayDir = Get-TrayDir
+    $target = Join-Path $trayDir $TrayExeName
+    # Someone can have updated the icon since. That copy stays, and is not
+    # started here: only the pinned build is ever run.
+    if (Test-NewerTray -TrayPath $target) {
+        Write-Host "The MeshLLM icon in $trayDir is newer than $TrayVersion; keeping that copy."
+        Write-TrayRecord -TrayPath (Resolve-Path -LiteralPath $target).ProviderPath
+        return $null
+    }
     $url = "https://github.com/$TrayRepo/releases/download/$TrayVersion/$TrayExeName"
     $download = Join-Path $DownloadDir $TrayExeName
     Write-Host "Downloading $url"
@@ -1082,7 +1091,6 @@ function Install-Tray {
         throw "the downloaded icon does not match the SHA-256 pinned for $TrayVersion (got $actual)"
     }
 
-    $trayDir = Get-TrayDir
     New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
     $target = Join-Path (Resolve-Path -LiteralPath $trayDir).ProviderPath $TrayExeName
     # A running icon holds its file open. In an interactive session it is
@@ -1116,6 +1124,19 @@ function Install-Tray {
         Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
     }
     return $target
+}
+
+# Whether the icon in place is newer than the pinned one. Icons before 0.4.6
+# carry no version, which reads as 0.0.0.
+function Test-NewerTray {
+    param([string]$TrayPath)
+
+    if (-not (Test-Path -LiteralPath $TrayPath -PathType Leaf)) {
+        return $false
+    }
+    $file = (Get-Item -LiteralPath $TrayPath).VersionInfo
+    $installed = [version]::new($file.FileMajorPart, $file.FileMinorPart, $file.FileBuildPart)
+    return $installed -gt [version]($TrayVersion.TrimStart('v') -replace '-.*$')
 }
 
 function Set-TrayFileAtomically {

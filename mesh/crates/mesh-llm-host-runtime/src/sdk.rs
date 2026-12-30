@@ -480,7 +480,7 @@ impl ServingController for EmbeddedServingController {
             let device_policy = self.effective_device_policy(&request.device_policy).await;
             reject_obvious_vram_overcommit(&model_path, &device_policy)?;
             let options = apply_device_policy(
-                SkippyModelLoadOptions::for_direct_gguf(&model_id, &model_path),
+                embedded_load_options(&model_id, &model_path),
                 &device_policy,
             )?;
             let handle = tokio::task::spawn_blocking(move || SkippyModelHandle::load(options))
@@ -663,6 +663,17 @@ fn reject_obvious_vram_overcommit(model_path: &Path, policy: &DevicePolicy) -> R
     Ok(())
 }
 
+/// Options for one embedded model.
+///
+/// `for_direct_gguf` assumes native MTP. A model without its own MTP heads gains
+/// nothing from that, and concurrent requests lose decode batching. So decide by
+/// the model, like the default of ordinary serving.
+fn embedded_load_options(model_id: &str, model_path: &Path) -> SkippyModelLoadOptions {
+    let mut options = SkippyModelLoadOptions::for_direct_gguf(model_id, model_path);
+    options.native_mtp_enabled = skippy_model_artifact::gguf::supports_native_mtp(model_path);
+    options
+}
+
 fn apply_device_policy(
     mut options: SkippyModelLoadOptions,
     policy: &DevicePolicy,
@@ -746,6 +757,28 @@ mod tests {
                 .await,
             DevicePolicy::Cpu
         );
+    }
+
+    /// Native MTP keeps concurrent requests out of decode batches, so only a model
+    /// with MTP heads may switch it on.
+    #[test]
+    fn embedded_native_mtp_follows_the_model() {
+        for mtp_layers in [0, 1] {
+            let package = tempfile::tempdir().unwrap();
+            crate::inference::skippy::write_test_package_v2_fixture_with_layers(
+                package.path(),
+                "fixture/model",
+                &[("payload", "shared/payload.gguf", "blk.0.weight")],
+                2,
+                mtp_layers,
+            )
+            .unwrap();
+            let model_path = package.path().join("shared/metadata.gguf");
+
+            let options = embedded_load_options("fixture/model", &model_path);
+
+            assert_eq!(options.native_mtp_enabled, mtp_layers > 0);
+        }
     }
 
     #[test]

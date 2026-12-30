@@ -103,7 +103,9 @@ scripts/skippy-source.sh               # show what the build uses
 scripts/skippy-source.sh --pinned      # back to the committed Skippy pin
 ```
 
-Do not commit the `Cargo.toml` or `Cargo.lock` changes that a local override produces.
+The local override writes `.cargo/skippy-local.toml` and temporarily updates
+`Cargo.lock`. Keep both changes out of commits. The `--pinned` command restores
+the saved lockfile.
 
 ### Test a Mesh PR against an unreleased Skippy change
 
@@ -167,13 +169,13 @@ Use this two-terminal flow for UI development.
 Terminal A (run `mesh-llm` yourself):
 
 ```bash
-mesh-llm --port 9337 --console 3131
+mesh-llm serve --port 9337 --console 3131
 ```
 
-If `mesh-llm` is not on your `PATH`:
+To use the debug build from `just build`, run this instead.
 
 ```bash
-./target/release/mesh-llm --port 9337 --console 3131
+./target/debug/mesh-llm serve --port 9337 --console 3131
 ```
 
 Terminal B (run Vite with HMR):
@@ -190,7 +192,7 @@ http://127.0.0.1:5173
 
 `ui-dev` defaults:
 
-- Serves on `127.0.0.1:5173`
+- Binds Vite to `0.0.0.0:5173`. Use a trusted development network.
 - Proxies `/api/*` to `http://127.0.0.1:3131`
 
 Overrides:
@@ -211,7 +213,7 @@ just test             # quick test against :9337
 just lint             # format, Clippy, and shell checks
 just test-rust        # Rust tests for the whole workspace
 just test-ui          # console lint, type check, unit tests, and build
-just test-all         # everything a pull request must pass, except the smoke
+just test-all         # lint, Rust tests, and console checks
 just --list           # list all recipes
 ```
 
@@ -237,10 +239,9 @@ fresh clone needs none of this.
 
 ### Testing crates on native Windows
 
-Nothing native is compiled on any platform, so `just test-rust` and
-single-crate commands work on a bare Windows checkout. MeshLLM always selects
-`skippy-ffi`'s `dynamic-runtime` mode (see the Skippy entries in the root
-`Cargo.toml`); it never links llama.cpp.
+You can run `just test-rust` and single-crate tests without building a Skippy
+runtime. MeshLLM selects `skippy-ffi`'s `dynamic-runtime` mode. Other native
+dependencies still need the Windows build tools.
 
 The `mesh-llm-system` gates, with the device code enabled:
 
@@ -283,15 +284,18 @@ Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 | Job | Local command |
 |---|---|
-| Lint | `just lint` |
+| Lint | `just lint --locked` |
 | Test, per platform | `just test-rust --locked --no-fail-fast` |
 | Console | `just test-ui` |
-| Inference smoke (CPU) | `just smoke <runtime-dir> <model.gguf>`, then `just test-with-runtime <runtime-dir>` |
+| Dependency advisories | `just deny` |
+| Public website | `just docs-install`, then `just docs-build` for the export. See [the website checks](scripts/ci-website.sh) for the data and asset tests. |
+| SDK task routing | `just test-sdk-task-routing` |
+| Inference smoke (CPU) | `just smoke <runtime-dir> <model.gguf>`, then `just test-with-runtime <runtime-dir> --locked` |
 
-`just test-all` runs the first three. The smoke job builds the CPU runtime from
-the selected Skippy source, builds MeshLLM, and requires a real completion.
-With `Skippy-Ref` it builds against that source instead of the committed pin.
-It does not cover GPU runtimes or Windows inference.
+`just test-all` runs the first three. Linux CI builds the CPU runtime from the
+selected Skippy source and checks real inference, routing, host loss, splits,
+and stage loss. The pinned CI run also tests CPU inference on macOS and
+Windows. These jobs don't qualify GPU inference.
 
 Run `just lint` after changing a shell script or a workflow; it includes
 ShellCheck and the script tests under `scripts/tests/`.

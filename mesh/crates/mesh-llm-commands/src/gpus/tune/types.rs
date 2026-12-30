@@ -1,6 +1,8 @@
 use mesh_llm_config::ConfigPath;
 use serde::{Deserialize, Serialize};
 
+use super::TuneBenchmarkSpeculativeCandidate;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct TuneTarget {
     pub requested: String,
@@ -37,6 +39,7 @@ pub enum TuneField {
     Mlock,
     CpuMoe,
     NCpuMoe,
+    Speculative,
     TensorSplit,
     Placement,
     Defaults,
@@ -88,7 +91,7 @@ pub enum TuneBoolOrAutoValue {
     Auto,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum TuneRecommendedValue {
     KvCacheType(TuneKvCacheType),
@@ -104,16 +107,17 @@ pub enum TuneRecommendedValue {
     /// Model blocks, counted from block 0, whose routed experts load into
     /// host memory (`hardware.n_cpu_moe`).
     HostExpertBlocks(u32),
+    Speculative(TuneBenchmarkSpeculativeCandidate),
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct TuneRecommendation {
     pub field: TuneField,
     pub value: TuneRecommendedValue,
     pub rationale: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum TuneConfigEdit {
     SetModelFitCacheTypeK(TuneKvCacheType),
@@ -127,6 +131,7 @@ pub enum TuneConfigEdit {
     SetHardwareMmap(TuneBoolOrAutoValue),
     SetHardwareMlock(bool),
     SetHardwareNCpuMoe(u32),
+    SetSpeculative(TuneBenchmarkSpeculativeCandidate),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -158,7 +163,7 @@ pub struct TuneDiagnostic {
     pub message: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TuneFieldStatus {
     Applied {
@@ -202,7 +207,7 @@ pub struct TuneResultSummary {
     pub fields: TunePlanSummary,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct TunePlan {
     pub target: TuneTarget,
     pub apply_mode: TuneApplyMode,
