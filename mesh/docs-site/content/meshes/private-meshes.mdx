@@ -132,10 +132,10 @@ Open the console:
 http://localhost:3131
 ```
 
-Or check status:
+Or list the peers:
 
 ```sh
-mesh-llm status
+curl -s http://localhost:3131/api/status | jq '.mesh_id, .peers'
 ```
 
 If the expected peers are missing, check the name and the mesh ID on both

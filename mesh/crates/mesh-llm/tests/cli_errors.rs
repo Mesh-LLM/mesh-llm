@@ -262,7 +262,11 @@ fn doctor_shows_a_runtime_version_pin_only_when_config_sets_one() {
     std::fs::create_dir_all(&home).expect("isolated home should be created");
     let config = temp.path().join("config.toml");
     let doctor = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_mesh-llm"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mesh-llm"));
+        for key in mesh_llm_config::CONFIG_OVERRIDE_ENV_NAMES {
+            command.env_remove(key);
+        }
+        let output = command
             .arg("--config")
             .arg(&config)
             .arg("doctor")
