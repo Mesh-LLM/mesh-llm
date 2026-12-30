@@ -1,6 +1,6 @@
 ---
 name: deploy-windows
-description: Use this skill when installing, deploying, launching, serving, or troubleshooting mesh-llm on a Windows machine — PowerShell install via install.ps1, flavor selection (CUDA/ROCm/Vulkan/CPU), source builds, the contrib helper scripts, and verifying it serves.
+description: Use this skill when installing, deploying, launching, serving, or troubleshooting mesh-llm on a Windows machine — PowerShell install via install.ps1, flavor selection (CUDA/ROCm/Vulkan/CPU), source builds, the helper scripts in mesh/deploy/windows, and verifying it serves.
 metadata:
   short-description: Deploy mesh-llm on a Windows node
 ---
@@ -99,12 +99,12 @@ mesh-llm serve --model unsloth/Qwen3.6-27B-GGUF:UD-Q4_K_XL --auto
 
 ### Repo helper scripts (dev checkouts)
 
-`contrib\windows\` wraps a local build (falls back to `mesh-llm` on `Path`):
+`mesh\deploy\windows\` wraps a local build (falls back to `mesh-llm` on `Path`):
 
 ```powershell
-.\contrib\windows\StartMeshServer.ps1 -Model Qwen2.5-3B-Instruct-Q4_K_M -Device Vulkan1
-.\contrib\windows\StartChat.ps1 -Model Qwen2.5-3B-Instruct-Q4_K_M
-.\contrib\windows\CollectSplitDiagnostics.ps1 -Model <ref> -ConsoleUrls http://127.0.0.1:3131 -ApiUrls http://127.0.0.1:9337/v1
+.\mesh\deploy\windows\StartMeshServer.ps1 -Model Qwen2.5-3B-Instruct-Q4_K_M -Device Vulkan1
+.\mesh\deploy\windows\StartChat.ps1 -Model Qwen2.5-3B-Instruct-Q4_K_M
+.\mesh\deploy\windows\CollectSplitDiagnostics.ps1 -Model <ref> -ConsoleUrls http://127.0.0.1:3131 -ApiUrls http://127.0.0.1:9337/v1
 ```
 
 The diagnostics collector attaches to running nodes and zips redacted API
