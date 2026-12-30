@@ -533,8 +533,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         // Admission and dispatch read the same request: the continuation's
         // rewritten body once a committed stream broke, the original before.
         let forwarding_request = resumed_request.as_ref().unwrap_or(request);
-        let forwarding_raw = forwarding_request.raw.as_slice();
-        stream_resume::set_allowed(idx + 1 < total_targets, request.raw.as_slice());
+        let forwarding_raw = attempt_raw(request, forwarding_request, idx + 1 < total_targets);
         // A prior attempt in this same loop may have probed a response,
         // recorded ITS peer's served-model headers into the sink, and then still
         // been classified retryable (e.g. context overflow) -- drain that
@@ -596,7 +595,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             &mut tcp_stream,
             &target,
             Some(model),
-            forwarding_raw,
+            &forwarding_raw,
             retry_policy,
             RouteAttemptLoggingContext {
                 request_id: request.request_id,
@@ -720,6 +719,18 @@ async fn model_resumable(node: &mesh::Node, model: &str) -> bool {
             }
         });
     stream_resume::model_supports_resume(model, reasoning)
+}
+
+/// The bytes one attempt sends for `forwarding`, `request` or its
+/// continuation, once it is settled whether this attempt's stream may be
+/// resumed: a capped one that may asks its target for token counts.
+fn attempt_raw<'r>(
+    request: &BufferedHttpRequest,
+    forwarding: &'r BufferedHttpRequest,
+    another_target: bool,
+) -> std::borrow::Cow<'r, [u8]> {
+    stream_resume::set_allowed(another_target, &request.raw);
+    stream_resume::with_counts_requested(&forwarding.raw, request.response_adapter)
 }
 
 /// After a committed stream broke with another target left, the request that
