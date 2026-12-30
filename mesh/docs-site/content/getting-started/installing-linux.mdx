@@ -87,7 +87,7 @@ glibc rather than musl.
 
 ## What the installer does
 
-The installer puts the `mesh-llm` executable in `~/.local/bin` by default. If that directory isn't on your `PATH`, add it first, as described above. Then run `mesh-llm setup` to finish runtime configuration and, if you want it, the background service.
+The installer puts the `mesh-llm` executable in `~/.local/bin` by default. If that directory isn't on your `PATH`, add it first, as described above.
 
 `mesh-llm serve` is a foreground process attached to the current terminal.
 When setup installs the optional background service, the systemd user service
@@ -97,7 +97,9 @@ unit before switching to foreground operation.
 
 ## Next step
 
-Run `mesh-llm setup` to finish machine setup. See the [CLI guide](/docs/reference/cli/) for the setup flags.
+If setup hasn't run, use `mesh-llm setup --no-service` for a foreground node
+or `mesh-llm setup --service` to install the background service. See the
+[quickstart](/docs/getting-started/#3-start-one-node) for both launch paths.
 
 ## Uninstall
 

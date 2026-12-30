@@ -10,7 +10,7 @@ if ($parseErrors) { throw ($parseErrors | Out-String) }
 $names = @(
     "Get-TrayDir", "Test-TrayUninstallSupported", "Test-UninstallPlanRemovesTray",
     "Get-RunningTray", "Stop-RunningTray", "Remove-RecordedTray", "Install-Tray",
-    "Set-TrayFileAtomically", "Write-TrayRecord"
+    "Test-NewerTray", "Set-TrayFileAtomically", "Write-TrayRecord"
 )
 foreach ($name in $names) {
     $definition = $script.Find({
@@ -64,7 +64,8 @@ try {
     $downloadDir = Join-Path $temp "download"
     New-Item -ItemType Directory -Path $InstallDir, $downloadDir -Force | Out-Null
     $TrayRepo = "Mesh-LLM/mesh-llm-tray"
-    $TrayVersion = "v0.0.0-test"
+    # Above the version of PING.EXE, which stands in for the icon below.
+    $TrayVersion = "v99.0.0-test"
     $TrayExeName = "mesh-llm-tray.exe"
     $TrayRecordName = "mesh-llm-tray.path"
     $TraySha256 = Get-Sha256 -Bytes $script:payload
@@ -105,6 +106,21 @@ try {
     Assert-That $failed "a download that does not match the pin stops the icon install"
     Assert-That ((Get-Sha256 -Bytes ([System.IO.File]::ReadAllBytes($target))) -eq $TraySha256) "the earlier icon stays when the pin does not match"
     $script:payload = [byte[]](5, 6, 7)
+
+    # A newer icon, as someone who updated it has.
+    $latestPin = $TrayVersion
+    $TrayVersion = "v0.4.6"
+    $pinned = [System.IO.File]::ReadAllBytes($target)
+    $newer = Join-Path $env:SystemRoot "System32/PING.EXE"
+    Copy-Item -LiteralPath $newer -Destination $target -Force
+    Remove-Item -LiteralPath $record
+    $before = $script:downloads
+    Assert-That ($null -eq (Install-Tray -DownloadDir $downloadDir -MeshBinary $supported)) "a newer icon is not started"
+    Assert-That ($script:downloads -eq $before) "a newer icon needs no download"
+    Assert-That ((Get-FileHash -LiteralPath $target).Hash -eq (Get-FileHash -LiteralPath $newer).Hash) "a newer icon stays in place"
+    Assert-That ([System.IO.File]::ReadAllText($record) -eq $target) "uninstall still knows about a newer icon"
+    [System.IO.File]::WriteAllBytes($target, $pinned)
+    $TrayVersion = $latestPin
 
     # -NoTray downloads nothing.
     $before = $script:downloads

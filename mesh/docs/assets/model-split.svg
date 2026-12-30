@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 204" width="1200" height="306" role="img" aria-labelledby="title desc">
+  <title id="title">Splitting a model across three machines</title>
+  <desc id="desc">In this example, machine A runs layers 0 to 11, B runs 12 to 23 and C runs 24 to 35. The result returns to A.</desc>
+  <defs>
+    <pattern id="dots" width="16" height="16" x="8" y="6" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#29384a"/>
+    </pattern>
+    <g id="layers">
+      <rect width="10" height="22" rx="2"/>
+      <rect x="14" width="10" height="22" rx="2"/>
+      <rect x="28" width="10" height="22" rx="2"/>
+      <rect x="42" width="10" height="22" rx="2"/>
+      <rect x="56" width="10" height="22" rx="2"/>
+      <rect x="70" width="10" height="22" rx="2"/>
+      <rect x="84" width="10" height="22" rx="2"/>
+      <rect x="98" width="10" height="22" rx="2"/>
+      <rect x="112" width="10" height="22" rx="2"/>
+      <rect x="126" width="10" height="22" rx="2"/>
+      <rect x="140" width="10" height="22" rx="2"/>
+      <rect x="154" width="10" height="22" rx="2"/>
+    </g>
+    <style>
+      text { font: 600 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #f0f6fc; text-anchor: middle }
+      .detail { font-size: 18px; font-weight: 400; fill: #b5c6da }
+    </style>
+  </defs>
+  <rect width="800" height="204" rx="14" fill="#0c131d"/>
+  <rect width="800" height="204" rx="14" fill="url(#dots)"/>
+
+  <g fill="none" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke="#35d5ec" d="M232 78h55m-8-6 8 6-8 6"/>
+    <path stroke="#ae9aff" d="M504 78h55m-8-6 8 6-8 6"/>
+    <path stroke="#859ebd" stroke-dasharray="5 6" d="M672 136v24q0 12-12 12H449m-98 0H140q-12 0-12-12v-14"/>
+    <path stroke="#859ebd" d="m122 153 6-8 6 8"/>
+  </g>
+  <text class="detail" x="400" y="178">Result</text>
+
+  <g transform="translate(24 20)">
+    <rect width="208" height="116" rx="12" fill="#0d2933" stroke="#22869c"/>
+    <text x="104" y="34">Machine A</text>
+    <use xlink:href="#layers" x="22" y="48" fill="#42dff4"/>
+    <text class="detail" x="104" y="98">Layers 0–11</text>
+  </g>
+  <g transform="translate(296 20)">
+    <rect width="208" height="116" rx="12" fill="#201e38" stroke="#7563b7"/>
+    <text x="104" y="34">Machine B</text>
+    <use xlink:href="#layers" x="22" y="48" fill="#b8a9ff"/>
+    <text class="detail" x="104" y="98">Layers 12–23</text>
+  </g>
+  <g transform="translate(568 20)">
+    <rect width="208" height="116" rx="12" fill="#102b29" stroke="#268674"/>
+    <text x="104" y="34">Machine C</text>
+    <use xlink:href="#layers" x="22" y="48" fill="#51dfb4"/>
+    <text class="detail" x="104" y="98">Layers 24–35</text>
+  </g>
+</svg>

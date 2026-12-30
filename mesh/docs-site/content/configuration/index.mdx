@@ -5,9 +5,12 @@ description: "mesh-llm configuration via ~/.mesh-llm/config.toml and environment
 
 # Config File
 
-mesh-llm reads configuration from `~/.mesh-llm/config.toml` by default. You can override the path with the `MESH_LLM_CONFIG` environment variable.
+Mesh reads `~/.mesh-llm/config.toml` by default. To use another file, set
+`MESH_LLM_CONFIG` or pass `--config <PATH>`. The command-line path takes
+precedence.
 
-The file uses standard [TOML](https://toml.io/en/) syntax. Config is validated when loaded and on save; invalid files produce a clear error at startup.
+The file uses [TOML](https://toml.io/en/) syntax. Run `mesh-llm config validate`
+to check for invalid settings and unknown keys before starting a node.
 
 To serve one local GGUF across independent meshes, use a separate local
 `memberships.toml` with `serve --memberships-config`. Membership identities,
@@ -21,7 +24,7 @@ ordinary configuration and web config editor. See
 version = 1
 ```
 
-Must be `1`. This is the only supported schema version. Future schema changes will bump this field for backward compatibility.
+The version is optional. If you specify it, use `1`.
 
 ## GPU
 
@@ -66,7 +69,7 @@ nodes = ["8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"]
 
 ## Request tiers
 
-Every request this node serves gets a tier, from whom it is served for:
+Mesh assigns each request a tier based on who sent it.
 
 - `local` — this machine, its private nodes, and nodes with a verified certificate from this node's own owner.
 - `trusted` — nodes with a verified certificate from an owner in this node's trust store.
@@ -91,18 +94,19 @@ local_kv_reserve_percent = 20
 
 ## Payments
 
-Paid inference is not part of the node and has no `config.toml` section. Payment
-rails are ordinary plugins that use the generic seams described above (operation
-bindings, the OpenAI-exchange hook, model `requires`). The Lightning rail lives in
+Plugins handle payments. Configure them through `[[plugin]]` entries in
+`config.toml`. The Lightning plugin lives in
 [Mesh-LLM/ln-payments-plugin](https://github.com/Mesh-LLM/ln-payments-plugin);
 its README covers installation, pricing and spending policy.
 
-Install it together with one wallet plugin in a single command:
+Payments are in developer preview and use real funds. Before starting a
+node, review the [wallet and spending settings](https://github.com/Mesh-LLM/mesh-llm/blob/main/earnings.md).
+Choose one wallet and install it with the payment engine.
 
 ```sh
-mesh-llm plugins install Mesh-LLM/lexe-wallet-plugin Mesh-LLM/ln-payments-plugin
+mesh-llm plugins install Mesh-LLM/lexe-wallet-plugin Mesh-LLM/ln-payments-plugin@v0.2.0
 # or, for a Nostr Wallet Connect wallet:
-mesh-llm plugins install Mesh-LLM/nwc-wallet-plugin Mesh-LLM/ln-payments-plugin
+mesh-llm plugins install Mesh-LLM/nwc-wallet-plugin Mesh-LLM/ln-payments-plugin@v0.2.0
 ```
 
 A wallet plugin alone does not enable payments, and `pay-lightning` without a
@@ -215,22 +219,26 @@ The `[telemetry.metrics]` sub-section is optional — it overrides the top-level
 
 ## Mesh Requirements
 
-Peer compatibility constraints.
+These rules apply when creating a mesh. Joining an existing mesh uses its requirements.
 
 ```toml
 [mesh_requirements]
 # Optional node/release bounds. Omit these unless the mesh needs an admission gate.
 # min_node_version         = "0.72.0"
 # max_node_version         = "0.72.1"
-min_protocol_version      = 0    # Minimum acceptable peer protocol version
-max_protocol_version      = 0    # Maximum acceptable peer protocol version
+# min_protocol_version     = 1
+# max_protocol_version     = 3
 require_release_attestation = false
 release_signer_keys       = []   # Allowed release signer public keys
 ```
 
 - `min_node_version` / `max_node_version` — optional semantic-version bounds for peers.
-- `min_protocol_version` / `max_protocol_version` — constrain peer protocol versions. `0` means no constraint.
-- `release_signer_keys` — if set, only accept peers whose release binary is signed by one of these keys.
+- `min_protocol_version` and `max_protocol_version` set inclusive limits on the
+  negotiated protocol generation. Omit either limit to leave it unbounded.
+  A maximum of `0` rejects every positive generation.
+- Set `require_release_attestation = true` to require a release signed by a
+  trusted key. Provide at least one `release_signer_keys` entry in the form
+  `ed25519:<64 hex characters>`. Listing keys alone doesn't enable this check.
 
 ## Runtime
 

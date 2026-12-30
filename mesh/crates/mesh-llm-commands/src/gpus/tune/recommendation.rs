@@ -302,13 +302,13 @@ fn plan_fit(
     };
     let chosen = match &hardware.evaluated_device.target {
         TuneDeviceTarget::Cpu => {
-            if cpu_can_fit {
+            if minimum_context_fits(metadata.model_bytes, selected_budget, kv_bytes_per_token) {
                 Some((
                     TuneGpuLayersValue::Count(0),
                     planned_context_length(
                         &metadata.compact_meta,
                         metadata.model_bytes,
-                        cpu_budget,
+                        selected_budget,
                         quant,
                     ),
                 ))

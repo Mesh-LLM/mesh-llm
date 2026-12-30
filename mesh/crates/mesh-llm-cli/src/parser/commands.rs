@@ -1441,7 +1441,6 @@ mod tests {
             "--debug-telemetry",
             "--apply",
             "--replace-existing",
-            "--launch-args",
             "--prompt",
             "hello",
             "--json",
@@ -1466,7 +1465,6 @@ mod tests {
         assert_eq!(tune.ubatch_sizes, vec![256, 512]);
         assert!(tune.apply);
         assert!(tune.replace_existing);
-        assert!(tune.launch_args);
         assert_eq!(
             tune.mmap_values,
             vec![
@@ -1578,6 +1576,23 @@ mod tests {
         assert!(!tune.launch_args, "launch-args should be off by default");
 
         assert_eq!(throughput_tolerance_pct, 10.0);
+    }
+
+    #[test]
+    fn benchmark_tune_launch_args_does_not_go_with_apply() {
+        let args = ["mesh-llm", "benchmark", "tune", "--launch-args"];
+        let Some(Command::Benchmark {
+            command: BenchmarkCommand::Tune(tune),
+        }) = Cli::parse_from(args).command
+        else {
+            panic!("expected benchmark tune command");
+        };
+        assert!(tune.launch_args);
+
+        let err = Cli::try_parse_from(args.into_iter().chain(["--apply"]))
+            .expect_err("launch-args writes nothing, so apply should be rejected");
+        let rendered = err.to_string();
+        assert!(rendered.contains("--apply"), "unexpected error: {rendered}");
     }
 
     #[test]

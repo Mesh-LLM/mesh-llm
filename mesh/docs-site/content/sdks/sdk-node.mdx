@@ -7,6 +7,10 @@ description: "Node.js and Electron SDK"
 
 ## Call remote models with a client-only package
 
+The v0.81.0 release predates the client-only package. If the release has no
+`mesh-llm-sdk-client` tarball for your platform, use the
+[embedded SDK](#install-the-embedded-sdk) in client mode.
+
 Use `@mesh-llm/sdk-client` on Node.js 24 or later if you have a mesh invitation
 and only need remote inference. Its native addon omits the embedded host and
 serving runtime. Download the tarball and its `.sha256` file for your platform
