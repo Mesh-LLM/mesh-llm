@@ -399,8 +399,8 @@ mesh-llm models cleanup
 mesh-llm models cleanup --unused-since 30d --yes
 ```
 
-`--unused-since 30d` keeps the models that mesh-llm loaded or downloaded in the last
-30 days. Answering requests doesn't count, so it also matches a model that a node
+`--unused-since 30d` keeps the models whose last recorded load or download is less
+than 30 days old. Answering requests doesn't count, so it also matches a model that a node
 loaded earlier and still serves. Without it, `--yes` deletes every managed model. The default is a
 preview; `--yes` applies the removal. Use `--json` for machine-readable output.
 

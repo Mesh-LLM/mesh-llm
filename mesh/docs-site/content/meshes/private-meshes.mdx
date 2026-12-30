@@ -135,7 +135,7 @@ http://localhost:3131
 Or list the peers:
 
 ```sh
-curl -s http://localhost:3131/api/status | jq '.mesh_id, .peers'
+curl -s http://localhost:3131/api/status | jq '.mesh_name, .mesh_id, .peers'
 ```
 
 If the expected peers are missing, check the name and the mesh ID on both

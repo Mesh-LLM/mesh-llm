@@ -311,8 +311,8 @@ Switches:
 Run this when you want to delete downloaded models that mesh-llm manages. The
 default is a preview; `--yes` deletes the files.
 
-Add `--unused-since 30d` to keep the models that mesh-llm loaded or downloaded in
-the last 30 days. Answering requests doesn't count, so it also matches a model that
+Add `--unused-since 30d` to keep the models whose last recorded load or download is
+less than 30 days old. Answering requests doesn't count, so it also matches a model that
 a node loaded earlier and still serves. Without it, `--yes` deletes every managed
 model.
 
