@@ -109,8 +109,12 @@ pub struct ServingOptions {
     #[arg(long)]
     pub local_model_only: bool,
 
-    /// Try in-process local OpenAI chat for single-mesh serving. Other routes keep using HTTP.
-    #[arg(long)]
+    /// Use loopback HTTP for local OpenAI chat instead of the default in-process path.
+    #[arg(long, conflicts_with = "experimental_streaming")]
+    pub local_chat_http: bool,
+
+    /// Compatibility flag for existing scripts. Eligible local chat now runs in process by default.
+    #[arg(long, hide = true)]
     pub experimental_streaming: bool,
 
     /// Load a native serving plugin into the dedicated local-model path.

@@ -101,6 +101,8 @@ mod tests {
             vec!["--auto"],
             vec!["--client"],
             vec!["--local-model-only"],
+            vec!["--local-chat-http"],
+            vec!["--experimental-streaming"],
             vec!["--model", "other"],
             vec!["--gguf", "second.gguf"],
             vec!["--port", "9337"],

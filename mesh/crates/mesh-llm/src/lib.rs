@@ -403,6 +403,15 @@ fn runtime_help_text() -> Option<String> {
 
 fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::RuntimeOptions {
     let speculative_overrides = speculative_overrides_from_cli(&cli);
+    let local_stream_mode = if cli.serving.local_chat_http
+        || cli.serving.local_model_only
+        || cli.serving.memberships_config.is_some()
+        || cli.node.client
+    {
+        mesh_llm_host_runtime::LocalStreamMode::Legacy
+    } else {
+        mesh_llm_host_runtime::RuntimeOptions::DEFAULT_LOCAL_STREAM_MODE
+    };
     mesh_llm_host_runtime::RuntimeOptions {
         log_format: cli.logging.log_format,
         debug: cli.logging.debug,
@@ -420,11 +429,7 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         mmproj: cli.serving.mmproj,
         port: cli.serving.port,
         local_model_only: cli.serving.local_model_only,
-        local_stream_mode: if cli.serving.experimental_streaming {
-            mesh_llm_host_runtime::LocalStreamMode::ExperimentalStreaming
-        } else {
-            mesh_llm_host_runtime::LocalStreamMode::Legacy
-        },
+        local_stream_mode,
         native_serving_plugin: cli.serving.native_serving_plugin,
         native_serving_plugin_config: cli.serving.native_serving_plugin_config,
         native_serving_plugin_state: cli.serving.native_serving_plugin_state,
@@ -658,6 +663,42 @@ fn map_trust_policy(
 mod cli_entrypoint_tests {
     use clap::Parser;
     use std::ffi::OsString;
+
+    #[test]
+    fn single_mesh_chat_defaults_to_in_process_with_an_http_opt_out() {
+        use mesh_llm_host_runtime::LocalStreamMode::{ExperimentalStreaming, Legacy};
+
+        for (extra, expected) in [
+            (vec![], ExperimentalStreaming),
+            (vec!["--experimental-streaming"], ExperimentalStreaming),
+            (vec!["--local-chat-http"], Legacy),
+            (vec!["--local-model-only"], Legacy),
+            (vec!["--memberships-config", "memberships.toml"], Legacy),
+        ] {
+            let args = mesh_llm_cli::normalize_runtime_surface_args(
+                ["mesh-llm", "serve", "--gguf", "model.gguf"]
+                    .into_iter()
+                    .chain(extra),
+            );
+            let cli = mesh_llm_cli::Cli::try_parse_from(&args.normalized).unwrap();
+            assert_eq!(
+                super::runtime_options_from_cli(cli).local_stream_mode,
+                expected,
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_chat_transport_flags_conflict() {
+        let err = mesh_llm_cli::Cli::try_parse_from([
+            "mesh-llm",
+            "--local-chat-http",
+            "--experimental-streaming",
+        ])
+        .unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
 
     #[test]
     fn parse_failure_family_uses_runtime_surface_and_unknown_fallback() {

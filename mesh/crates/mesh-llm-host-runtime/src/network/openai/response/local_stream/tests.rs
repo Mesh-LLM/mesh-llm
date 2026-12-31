@@ -325,7 +325,7 @@ pub(super) async fn start_test_node(
             state_dir: state_dir.path().to_path_buf(),
         }),
         stage_device: None,
-        local_stream_mode: LocalStreamMode::ExperimentalStreaming,
+        local_stream_mode: crate::RuntimeOptions::default().local_stream_mode,
     })
     .await
     .expect("start test node");

@@ -142,7 +142,7 @@ impl Default for RuntimeOptions {
             mmproj: None,
             port: 9337,
             local_model_only: false,
-            local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
+            local_stream_mode: Self::DEFAULT_LOCAL_STREAM_MODE,
             native_serving_plugin: None,
             native_serving_plugin_config: None,
             native_serving_plugin_state: None,
@@ -216,6 +216,9 @@ impl Default for RuntimeOptions {
 }
 
 impl RuntimeOptions {
+    /// Eligible local chat requests in single-mesh serving bypass loopback HTTP.
+    pub const DEFAULT_LOCAL_STREAM_MODE: LocalStreamMode = LocalStreamMode::ExperimentalStreaming;
+
     /// Every invite token this process should try right now: the `join` /
     /// `MESH_LLM_JOIN` literals plus the current contents of every file-backed
     /// source.

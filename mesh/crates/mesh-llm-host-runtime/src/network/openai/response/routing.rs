@@ -41,10 +41,10 @@ pub(in crate::network::openai) async fn route_local_attempt(
         )
         .await
         {
-            tracing::debug!("routed local request through experimental streaming");
+            tracing::debug!("routed local chat request in process");
             return result;
         }
-        tracing::debug!("experimental streaming unavailable for request, using local HTTP");
+        tracing::debug!("in-process chat unavailable for request, using local HTTP");
     }
     route_local_http(node, tcp_stream, port, model, prefetched, logging).await
 }
