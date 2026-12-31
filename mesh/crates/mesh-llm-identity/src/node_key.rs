@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::CryptoError;
+use crate::keystore::directory_of;
 
 pub const NODE_KEY_BYTES: usize = 32;
 
@@ -170,7 +171,7 @@ fn ensure_private_node_key_file(path: &Path) -> Result<(), CryptoError> {
 }
 
 fn write_bytes_atomically(path: &Path, bytes: &[u8]) -> Result<(), CryptoError> {
-    let parent = path.parent().ok_or_else(|| {
+    let parent = directory_of(path).ok_or_else(|| {
         CryptoError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!("node key path {} has no parent directory", path.display()),
@@ -376,6 +377,25 @@ mod tests {
 
         assert!(key_path.is_file());
         assert_eq!(load_node_key_bytes_from_path(&key_path).unwrap(), key);
+    }
+
+    #[test]
+    fn a_bare_node_key_name_is_saved_in_the_current_directory() {
+        // `mesh-llm auth rotate-node --node-key node.key` passes the name
+        // through unchanged. On Unix the save used to fail after writing it.
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                std::fs::remove_file(&self.0).ok();
+            }
+        }
+        let path = PathBuf::from(format!("mesh-node-key-bare-{}", rand::random::<u64>()));
+        let _cleanup = Cleanup(path.clone());
+        let key = [5u8; NODE_KEY_BYTES];
+
+        save_node_key_bytes_to_path(&path, &key).unwrap();
+
+        assert_eq!(load_node_key_bytes_from_path(&path).unwrap(), key);
     }
 
     #[test]

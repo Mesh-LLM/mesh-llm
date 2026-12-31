@@ -445,8 +445,9 @@ pub async fn apply_prepared_update(
     )
     .await
     {
-        Ok(InstallOutcome::ExitNow) => {
+        Ok(InstallOutcome::ExitNow | InstallOutcome::RestartNow) => {
             writeln!(console, "✅ Updated to v{}", release.version)?;
+            writeln!(console, "{RUNNING_NODE_NOTE}")?;
             Ok(())
         }
         Ok(InstallOutcome::HandoffAndExit) => {
@@ -455,15 +456,16 @@ pub async fn apply_prepared_update(
                 "✅ Applying update to v{}; exiting so the installer can finish",
                 release.version
             )?;
+            writeln!(console, "{RUNNING_NODE_NOTE}")?;
             std::process::exit(0);
-        }
-        Ok(InstallOutcome::RestartNow) => {
-            writeln!(console, "✅ Updated to v{}", release.version)?;
-            Ok(())
         }
         Err(err) => Err(err),
     }
 }
+
+/// `mesh-llm update` replaces the program on disk and stops no node.
+const RUNNING_NODE_NOTE: &str =
+    "   A node that is already running keeps its version until you restart it.";
 
 /// A packaged build never replaces itself.
 fn auto_update_wanted(options: AutoUpdateOptions, hint: Option<&str>) -> bool {

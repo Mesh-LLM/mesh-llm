@@ -516,7 +516,8 @@ fn split_readiness_recommendations(
         .any(|item| item.reason == SplitReadinessExclusionReason::StageProtocolGeneration.as_str())
     {
         recommendations.push(
-            "Upgrade excluded peers so they advertise current stage protocol support.".to_string(),
+            "If an excluded peer runs another mesh-llm version than this node, upgrade the older of the two: split serving needs the same stage protocol generation on both."
+                .to_string(),
         );
     }
     if exclusions
@@ -858,7 +859,7 @@ impl SplitReadinessExclusionReason {
                 "Start the peer with the same --model value or add explicit model interest."
             }
             Self::StageProtocolGeneration => {
-                "Upgrade this peer; its stage protocol generation is too old for split serving."
+                "This peer does not offer the stage protocol generation this node uses. If they run different mesh-llm versions, upgrade the older one."
             }
             Self::StageControlUnreachable => {
                 "Check stage-control connectivity and peer runtime logs before retrying."
@@ -1298,6 +1299,39 @@ mod tests {
         assert_eq!(
             report.blockers[0].short_node_ids,
             vec!["missinga".to_string(), "missingb".to_string()]
+        );
+    }
+
+    /// Only the missing generation is known here, not why: the peer may run a
+    /// newer release than this node, or never take split stages.
+    #[test]
+    fn a_missing_stage_generation_does_not_call_the_peer_too_old() {
+        let mut peer = node(
+            "peer000000000000000000000000000000000",
+            SplitReadinessNodeRole::Worker,
+            &["meshllm/Qwen3-8B-Q4_K_M-layers"],
+        );
+        peer.stage_protocol_generation_supported = false;
+
+        let report = build_split_readiness_report(SplitReadinessInput {
+            model_ref: "meshllm/Qwen3-8B-Q4_K_M-layers".to_string(),
+            local: local_node(&["meshllm/Qwen3-8B-Q4_K_M-layers"]),
+            peers: vec![peer],
+            capacity_advice: Some(advice(ModelTargetCapacityAdviceState::SplitCandidate)),
+            active_topology_count: 0,
+            active_stage_count: 0,
+        });
+
+        assert_eq!(report.exclusions[0].reason, "stage_protocol_generation");
+        let advice = report.exclusions[0].recommendation;
+        assert!(advice.contains("upgrade the older one"), "{advice}");
+        assert!(
+            report
+                .recommendations
+                .iter()
+                .any(|advice| advice.contains("upgrade the older of the two")),
+            "{:?}",
+            report.recommendations
         );
     }
 

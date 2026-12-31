@@ -722,7 +722,7 @@ pub(crate) const RUN_ROTATE_NODE: RunRotateNodeFn =
             .then(|| load_node_ownership(&certificate_path))
             .transpose()?;
 
-        if revoke_current {
+        let store = if revoke_current {
             trust::update_trust_store(&trust_store_path, |trust_store| {
                 if let Some(ref previous_ownership) = previous_ownership {
                     trust_store
@@ -732,10 +732,10 @@ pub(crate) const RUN_ROTATE_NODE: RunRotateNodeFn =
                     trust_store.revoke_node_id(previous_node_id.clone(), reason.clone());
                 }
                 true
-            })?;
+            })?
         } else {
-            load_effective_trust_store(&trust_store_path)?;
-        }
+            load_effective_trust_store(&trust_store_path)?
+        };
 
         let new_key = SecretKey::generate();
         save_node_key_to_path(&node_key_path, &new_key)?;
@@ -747,6 +747,9 @@ pub(crate) const RUN_ROTATE_NODE: RunRotateNodeFn =
         }
         let new_node_id = hex::encode(EndpointId::from(new_key.public()).as_bytes());
         writeln!(err, "New node ID:     {new_node_id}")?;
+        if revoke_current {
+            trust::write_enforcement_notes(&mut err, &store, &trust_store_path)?;
+        }
 
         let owner_key_path = resolve_owner_key_path(owner_key)?;
         if !owner_key_path.exists() {
@@ -795,7 +798,7 @@ pub(crate) fn run_revoke_owner(
     trust_store: Option<PathBuf>,
 ) -> Result<()> {
     let trust_store_path = resolve_trust_store_path(trust_store)?;
-    trust::update_trust_store(&trust_store_path, |trust_store| {
+    let store = trust::update_trust_store(&trust_store_path, |trust_store| {
         trust_store.remove_trusted_owner(&owner_id);
         trust_store.revoke_owner(owner_id.clone(), reason);
         true
@@ -816,6 +819,7 @@ pub(crate) fn run_revoke_owner(
         "Revoked owner {owner_id} in {}",
         trust_store_path.display()
     )?;
+    trust::write_enforcement_notes(&mut err, &store, &trust_store_path)?;
     Ok(())
 }
 
@@ -841,7 +845,7 @@ pub(crate) fn run_revoke_node(
 
     // Persistence is the commit point. Emit success output and audit records
     // only after every requested revocation is durable.
-    trust::update_trust_store(&trust_store_path, |trust_store| {
+    let store = trust::update_trust_store(&trust_store_path, |trust_store| {
         if let Some(cert_id) = cert_id.as_ref() {
             trust_store.revoke_node_cert(cert_id.clone(), reason.clone());
         }
@@ -892,6 +896,7 @@ pub(crate) fn run_revoke_node(
         writeln!(err, "Revoked node ID {normalized}")?;
     }
     writeln!(err, "Updated trust store {}", trust_store_path.display())?;
+    trust::write_enforcement_notes(&mut err, &store, &trust_store_path)?;
     Ok(())
 }
 

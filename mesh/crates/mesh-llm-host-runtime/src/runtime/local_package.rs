@@ -375,7 +375,7 @@ impl SplitParticipantExclusionReason {
                 "Start the peer with the same --model value or explicit split model interest."
             }
             Self::StageProtocolGeneration => {
-                "Upgrade this peer so it advertises current stage protocol support."
+                "This peer does not offer the stage protocol generation this node uses. If they run different mesh-llm versions, upgrade the older one."
             }
             Self::StageControlUnreachable => {
                 "Check stage-control connectivity and peer runtime logs before retrying split serving."

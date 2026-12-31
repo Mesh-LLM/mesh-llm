@@ -618,6 +618,9 @@ fn split_peer_preflight_requires_current_stage_protocol_generation() {
         ),
         Some(SplitParticipantExclusionReason::StageProtocolGeneration)
     );
+    // The peer may be the newer of the two.
+    let advice = SplitParticipantExclusionReason::StageProtocolGeneration.recommendation();
+    assert!(advice.contains("upgrade the older one"), "{advice}");
 
     peer.stage_protocol_generation_supported = true;
     assert_eq!(
