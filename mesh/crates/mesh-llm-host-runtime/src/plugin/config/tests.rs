@@ -35,6 +35,7 @@ fn config_override_env_names_owner_totality_is_unchanged() {
             "MESH_LLM_NO_UPDATE_CHECK",
             "MESH_LLM_NO_RUNTIME_DOWNLOAD",
             "MESH_LLM_DNS_FALLBACK",
+            "MESH_LLM_NO_PORT_MAPPING",
             "MESH_LLM_BENCHMARK_TUNE_TRIAL",
             "MESH_LLM_EVENT_SYSTEM_TRIAL_MODE"
         ]
@@ -252,6 +253,26 @@ fn load_config_through_production_wrapper_rejects_invalid_dns_fallback_env_overr
     let err = load_config(Some(&config_path))
         .expect_err("an invalid MESH_LLM_DNS_FALLBACK value must fail, never be defaulted");
     assert!(format!("{err:#}").contains("MESH_LLM_DNS_FALLBACK"));
+}
+
+#[test]
+fn load_config_through_production_wrapper_applies_no_port_mapping_env_override() {
+    if !env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::load_config_through_production_wrapper_applies_no_port_mapping_env_override"
+        ),
+        "MESH_LLM_NO_PORT_MAPPING",
+        "1",
+    ) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let config_path = temp.path().join("config.toml");
+    std::fs::write(&config_path, "[network]\nport_mapping = true\n").unwrap();
+
+    let config = load_config(Some(&config_path)).expect("load config with port_mapping override");
+    assert!(!config.network.port_mapping_enabled());
 }
 
 #[test]

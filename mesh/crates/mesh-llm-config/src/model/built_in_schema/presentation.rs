@@ -246,6 +246,13 @@ fn network_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             MESHLLM_CATEGORY,
             52,
         )),
+        "network.port_mapping" => Some(sp(
+            "Router port mapping",
+            "Ask the router to forward a port to this node (UPnP, PCP or NAT-PMP), so that peers can reach it directly. Turned off, the node never asks, and peers behind some NATs use a relay instead. `MESH_LLM_NO_PORT_MAPPING` overrides it.",
+            MESHLLM_CATEGORY,
+            53,
+        )
+        .hint("toggle")),
         _ => None,
     }
 }

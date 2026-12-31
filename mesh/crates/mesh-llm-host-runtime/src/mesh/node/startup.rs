@@ -161,11 +161,22 @@ pub(super) fn iroh_dns_fallback_mode(
     }
 }
 
+/// iroh asks the router for a port by default. Every endpoint of a node sets
+/// this, or it would ask although `network.port_mapping` is off.
+pub(crate) fn iroh_portmapper_config(port_mapping: bool) -> iroh::endpoint::PortmapperConfig {
+    if port_mapping {
+        iroh::endpoint::PortmapperConfig::default()
+    } else {
+        iroh::endpoint::PortmapperConfig::Disabled
+    }
+}
+
 pub(super) async fn bind_mesh_endpoint(
     secret_key: SecretKey,
     relay: RelayConfig<'_>,
     quic_bind: QuicBindSelection,
     dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
+    port_mapping: bool,
 ) -> Result<Endpoint> {
     let mut builder = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(secret_key)
@@ -175,6 +186,7 @@ pub(super) async fn bind_mesh_endpoint(
         ])
         .transport_config(startup_transport_config())
         .ca_tls_config(mesh_llm_transport::relay_tls_config())
+        .portmapper_config(iroh_portmapper_config(port_mapping))
         .relay_mode(relay_mode_for_startup(relay)?);
 
     if let Some(mode) = dns_fallback {
@@ -567,6 +579,7 @@ mod tests {
                 port: None,
             },
             Some(DnsFallbackMode::Never),
+            true,
         )
         .await
         .expect("endpoint should bind with DnsFallbackMode::Never");
@@ -586,6 +599,7 @@ mod tests {
             relay,
             QuicBindSelection::default(),
             None,
+            true,
         );
         let endpoint = tokio::time::timeout(std::time::Duration::from_secs(30), bind)
             .await

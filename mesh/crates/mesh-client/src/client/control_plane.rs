@@ -385,16 +385,7 @@ impl OwnerControlClient {
                 format!("invalid owner-control endpoint token: {error}"),
             ))
         })?;
-        let mut builder = Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(iroh::SecretKey::generate())
-            .alpns(vec![ALPN_CONTROL_V2.to_vec()])
-            .bind_addr(owner_control_client_bind_addr())
-            .map_err(|error| ControlPlaneClientError::Transport(error.to_string()))?;
-        builder = builder
-            .ca_tls_config(mesh_llm_transport::relay_tls_config())
-            .relay_mode(relay_mode_from_endpoint_addr(&control_addr));
-        let endpoint = builder
-            .bind()
+        let endpoint = bind_outgoing_control_endpoint(ALPN_CONTROL_V2, &control_addr)
             .await
             .map_err(|error| ControlPlaneClientError::Transport(error.to_string()))?;
         if control_addr.relay_urls().next().is_some() {
@@ -1125,17 +1116,26 @@ fn control_unavailable_message(message: &str) -> (OwnerControlErrorCode, String)
     )
 }
 
-async fn legacy_mesh_probe(_endpoint: &Endpoint, control_addr: EndpointAddr) -> bool {
-    let Ok(probe_endpoint) = Endpoint::builder(iroh::endpoint::presets::Minimal)
+/// Binds an endpoint that only dials `control_addr` and is closed afterwards.
+/// Nobody dials it, so it never asks the router to forward a port, whatever
+/// `network.port_mapping` says.
+async fn bind_outgoing_control_endpoint(
+    alpn: &[u8],
+    control_addr: &EndpointAddr,
+) -> anyhow::Result<Endpoint> {
+    Ok(Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(iroh::SecretKey::generate())
-        .alpns(vec![ALPN_V1.to_vec()])
+        .alpns(vec![alpn.to_vec()])
+        .bind_addr(owner_control_client_bind_addr())?
         .ca_tls_config(mesh_llm_transport::relay_tls_config())
-        .relay_mode(relay_mode_from_endpoint_addr(&control_addr))
-        .bind_addr(owner_control_client_bind_addr())
-    else {
-        return false;
-    };
-    let Ok(probe_endpoint) = probe_endpoint.bind().await else {
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
+        .relay_mode(relay_mode_from_endpoint_addr(control_addr))
+        .bind()
+        .await?)
+}
+
+async fn legacy_mesh_probe(_endpoint: &Endpoint, control_addr: EndpointAddr) -> bool {
+    let Ok(probe_endpoint) = bind_outgoing_control_endpoint(ALPN_V1, &control_addr).await else {
         return false;
     };
     if control_addr.relay_urls().next().is_some() {
