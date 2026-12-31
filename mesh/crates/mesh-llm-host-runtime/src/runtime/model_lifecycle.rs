@@ -61,6 +61,10 @@ pub(super) use events::native_load_observation;
 pub(super) use events::submit_load_progress;
 pub(super) use events::{LoadOperation, UnloadOperation, model_scope, reconcile_process_crash};
 pub(super) use load::{RuntimeLoadOptions, run_auto_load_runtime_model};
+#[cfg(test)]
+pub(in crate::runtime) use load::{
+    accepts_device, resolve_runtime_load_sizing, runtime_load_settings,
+};
 pub(crate) use load::{effective_model_load_config, normalize_runtime_model_request_for_config};
 pub(crate) use unload::{run_auto_handle_runtime_exit, run_auto_unload_runtime_model};
 

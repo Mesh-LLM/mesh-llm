@@ -955,6 +955,140 @@ async fn effective_model_load_config_resolves_a_lane_count_like_startup() {
     );
 }
 
+/// What planning knows of a GGUF model of this architecture.
+fn sizing_of(architecture: &str) -> local_package::RuntimeModelSizing {
+    local_package::RuntimeModelSizing {
+        model_bytes: 1_000,
+        compact_meta: Some(models::gguf::GgufCompactMeta {
+            architecture: architecture.to_string(),
+            ..Default::default()
+        }),
+        is_onnx: false,
+    }
+}
+
+/// Sizing of a load that asks for nothing itself, from `row` over `[defaults]`.
+fn load_sizing_over_defaults(
+    options: &RuntimeOptions,
+    row: Option<&plugin::ModelConfigEntry>,
+    requested: api::RuntimeLoadSizing,
+) -> (Option<u32>, Option<usize>) {
+    let mut config = plugin::MeshConfig {
+        defaults: Some(plugin::ModelConfigDefaults {
+            model_fit: Some(plugin::ModelFitConfig {
+                ctx_size: Some(32_768),
+                cache_type_k: Some("q8_0".to_string()),
+                ..Default::default()
+            }),
+            throughput: Some(plugin::ThroughputConfig {
+                parallel: Some(1),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..plugin::MeshConfig::default()
+    };
+    config.gpu.parallel = Some(6);
+    let settings = runtime_load_settings(&config, "runtime/model", row, &sizing_of("llama"));
+    assert_eq!(settings.cache_type_k.as_deref(), Some("q8_0"));
+    resolve_runtime_load_sizing(options, &config, requested, &settings)
+}
+
+#[test]
+fn a_load_without_its_own_sizing_takes_the_defaults_like_startup() {
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let row = plugin::ModelConfigEntry {
+        model: "runtime/model".to_string(),
+        ..Default::default()
+    };
+    for row in [None, Some(&row)] {
+        assert_eq!(
+            load_sizing_over_defaults(&options, row, Default::default()),
+            (Some(32_768), Some(1))
+        );
+    }
+}
+
+#[test]
+fn a_load_keeps_the_request_the_flag_and_the_row_above_the_defaults() {
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    let row = plugin::ModelConfigEntry {
+        model: "runtime/model".to_string(),
+        ctx_size: Some(4096),
+        parallel: Some(3),
+        ..Default::default()
+    };
+    assert_eq!(
+        load_sizing_over_defaults(&options, Some(&row), Default::default()),
+        (Some(4096), Some(3))
+    );
+
+    options.ctx_size = Some(8192);
+    assert_eq!(
+        load_sizing_over_defaults(&options, Some(&row), Default::default()),
+        (Some(8192), Some(3))
+    );
+
+    let requested = api::RuntimeLoadSizing {
+        ctx_size: Some(2048),
+        parallel: Some(2),
+    };
+    assert_eq!(
+        load_sizing_over_defaults(&options, Some(&row), requested),
+        (Some(2048), Some(2))
+    );
+}
+
+#[test]
+fn a_clef_load_leaves_out_defaults_written_for_chat_models() {
+    let config: plugin::MeshConfig = toml::from_str(
+        r#"
+[defaults.model_fit]
+ctx_size = 32768
+cache_type_k = "auto"
+"#,
+    )
+    .expect("valid defaults");
+    let row = plugin::ModelConfigEntry {
+        model: "runtime/model".to_string(),
+        ctx_size: Some(4096),
+        ..Default::default()
+    };
+    let settings = |row, architecture| {
+        runtime_load_settings(&config, "runtime/model", row, &sizing_of(architecture))
+    };
+    assert_eq!(settings(None, "clef").ctx_size, None);
+    assert_eq!(settings(Some(&row), "clef").ctx_size, Some(4096));
+
+    let chat = settings(None, "llama");
+    assert_eq!(chat.ctx_size, Some(32_768));
+    assert_eq!(chat.cache_type_k, None, "`auto` names no cache type");
+}
+
+#[test]
+fn a_model_that_takes_no_pinned_gpu_does_not_get_the_startup_one() {
+    let mut plan = StartupModelPlan::default();
+    assert!(accepts_device(&sizing_of("clef"), &plan));
+    plan.pinned_gpu = Some(StartupPinnedGpuTarget {
+        unified_memory: false,
+        index: 0,
+        stable_id: "pci:0000:01:00.0".to_string(),
+        backend_device: "CUDA0".to_string(),
+        vram_bytes: 12_000_000_000,
+        reserved_bytes: None,
+    });
+    assert!(accepts_device(&sizing_of("llama"), &plan));
+    assert!(!accepts_device(&sizing_of("clef"), &plan));
+    #[cfg(feature = "onnx-task-runtime")]
+    {
+        let onnx = local_package::RuntimeModelSizing {
+            is_onnx: true,
+            ..sizing_of("")
+        };
+        assert!(!accepts_device(&onnx, &plan));
+    }
+}
+
 /// A committed change to a setting the schema scopes to `process restart` must
 /// wait for a restart: the next load keeps the startup value, while the model
 /// row the schema scopes to `model reload` takes the committed value.

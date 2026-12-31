@@ -303,31 +303,37 @@ async fn resolve_runtime_model_source(
         request.profile,
         local_source_required,
     );
-    let prepared = match model_overrides {
-        Some(model) => Some(
-            audit_runtime_model_load_result(
-                super::configured_load::prepare_hardware(
-                    ctx,
-                    config,
-                    model,
-                    &model_path,
-                    &runtime_model_name,
-                    request.local_only,
-                )
-                .await,
-                runtime_model_audit_context(Some(&runtime_model_name), instance_id),
-                load_started,
-            )
-            .inspect_err(|_| {
-                super::unload::unregister_local_source_policy_if_unused(
-                    ctx,
-                    &runtime_model_name,
-                    request.profile,
-                );
-            })?,
+    let hardware = match model_overrides {
+        Some(model) => super::configured_load::prepare_hardware(
+            ctx,
+            config,
+            model,
+            &model_path,
+            &runtime_model_name,
+            request.local_only,
+        )
+        .await
+        .map(Some),
+        None => super::configured_load::prepare_unlisted(
+            ctx.options,
+            config,
+            &runtime_model_name,
+            ctx.node.local_runtime_capacity_bytes(),
+            ctx.node.advertised_memory.ram_offload_bytes,
         ),
-        None => None,
     };
+    let prepared = audit_runtime_model_load_result(
+        hardware,
+        runtime_model_audit_context(Some(&runtime_model_name), instance_id),
+        load_started,
+    )
+    .inspect_err(|_| {
+        super::unload::unregister_local_source_policy_if_unused(
+            ctx,
+            &runtime_model_name,
+            request.profile,
+        );
+    })?;
     Ok(ResolvedRuntimeModelSource {
         model_path,
         runtime_model_name,
@@ -601,20 +607,49 @@ fn resolve_runtime_device_override(
     }
 }
 
-/// A per-load request wins over the model's `[[models]]` row and the node-wide
+/// Whether the model can run on the GPU the node's settings name. They were not written for a
+/// model loaded later, so one that takes no such GPU keeps its usual placement.
+pub(in crate::runtime) fn accepts_device(
+    sizing: &RuntimeModelSizing,
+    plan: &super::super::startup_models::StartupModelPlan,
+) -> bool {
+    let Some(gpu) = plan.pinned_gpu.as_ref() else {
+        return true;
+    };
+    !super::super::local_clef::is_clef(sizing.compact_meta.as_ref())
+        && (!sizing.is_onnx || super::super::local_onnx::device_selection(None, Some(gpu)).is_ok())
+}
+
+/// The model's `[[models]]` row, if any, over `[defaults]`, as at startup. Clef reads a short
+/// context that `[defaults]`, written for chat models, can exceed: only its row sizes it.
+pub(in crate::runtime) fn runtime_load_settings(
+    config: &plugin::MeshConfig,
+    spec: &str,
+    model_overrides: Option<&plugin::ModelConfigEntry>,
+    sizing: &RuntimeModelSizing,
+) -> plugin::ModelConfigEntry {
+    let is_clef = super::super::local_clef::is_clef(sizing.compact_meta.as_ref());
+    crate::runtime::startup_models::effective_startup_model_config(
+        spec,
+        model_overrides,
+        config.defaults.as_ref().filter(|_| !is_clef),
+    )
+}
+
+/// A per-load request wins over the model's `settings` and the node-wide
 /// `serve --ctx-size` / `[gpu] parallel` settings.
-fn resolve_runtime_load_sizing(
-    ctx: &RunAutoRuntimeLoopContext<'_>,
+pub(in crate::runtime) fn resolve_runtime_load_sizing(
+    options: &RuntimeOptions,
     config: &plugin::MeshConfig,
     requested: api::RuntimeLoadSizing,
-    model_overrides: Option<&plugin::ModelConfigEntry>,
+    settings: &plugin::ModelConfigEntry,
 ) -> (Option<u32>, Option<usize>) {
     let ctx_size = requested
         .ctx_size
-        .or_else(|| runtime_model_ctx_size_override(ctx.options, model_overrides));
+        .or_else(|| runtime_model_ctx_size_override(options, Some(settings)));
     let parallel = requested.parallel.or_else(|| {
         crate::runtime::startup_models::resolve_model_parallel_override(
-            model_overrides.and_then(|m| m.parallel),
+            settings.parallel,
             &config.gpu,
         )
     });
@@ -669,18 +704,22 @@ struct RuntimeLoadAdmission {
     cpu_onnx: bool,
 }
 
-async fn size_runtime_load_admission(
+/// A model's file as it is before the load. Its kind decides which settings it takes.
+struct RuntimeLoadFile {
+    version: Option<super::reconciliation::SourceVersion>,
+    sizing: RuntimeModelSizing,
+}
+
+async fn read_runtime_load_file(
     path: &Path,
     requested_model: &str,
-    context: Option<u32>,
-    prepared: &PreparedLoadSizing<'_>,
     local_only: bool,
     expected: Option<&super::reconciliation::SourceVersion>,
-) -> Result<RuntimeLoadAdmission> {
-    let source_version = super::reconciliation::SourceVersion::read(path);
+) -> Result<RuntimeLoadFile> {
+    let version = super::reconciliation::SourceVersion::read(path);
     if let Some(expected) = expected {
         anyhow::ensure!(
-            source_version.as_ref() == Some(expected),
+            version.as_ref() == Some(expected),
             "recovery model changed during replacement"
         );
     }
@@ -688,7 +727,15 @@ async fn size_runtime_load_admission(
     if local_only {
         super::reconciliation::check_local_metadata(path, &sizing)?;
     }
-    let sizing = sizing.with_clef_context(context)?;
+    Ok(RuntimeLoadFile { version, sizing })
+}
+
+fn size_runtime_load_admission(
+    file: RuntimeLoadFile,
+    context: Option<u32>,
+    prepared: &PreparedLoadSizing<'_>,
+) -> Result<RuntimeLoadAdmission> {
+    let sizing = file.sizing.with_clef_context(context)?;
     let device_override = resolve_runtime_device_override(
         sizing.compact_meta.as_ref(),
         prepared.device_override.clone(),
@@ -701,7 +748,7 @@ async fn size_runtime_load_admission(
         prepared.pinned_gpu,
     )?;
     Ok(RuntimeLoadAdmission {
-        source_version,
+        source_version: file.version,
         sizing,
         device_override,
         bytes,
@@ -723,7 +770,11 @@ struct PreparedLoadSizing<'a> {
 fn prepared_load_sizing<'a>(
     node: &mesh::Node,
     prepared: Option<&'a super::configured_load::ConfiguredLoadPlan>,
+    model_overrides: Option<&plugin::ModelConfigEntry>,
+    sizing: &RuntimeModelSizing,
 ) -> PreparedLoadSizing<'a> {
+    let prepared = prepared
+        .filter(|prepared| model_overrides.is_some() || accepts_device(sizing, &prepared.plan));
     let startup_plan = prepared.map(|prepared| &prepared.plan);
     let pinned_gpu = startup_plan.and_then(|plan| plan.pinned_gpu.as_ref());
     let mmproj_path = startup_plan.and_then(|plan| plan.mmproj_path.as_deref());
@@ -820,22 +871,25 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         load_started,
     )
     .await?;
-    let hardware = prepared_load_sizing(ctx.node, prepared.as_ref());
     // §8.2 "model resolution completed": the model's source is now known
     // (local path or remote catalog ref), before any native load work.
     load_op.resolution_completed(&runtime_model_name);
-    let (ctx_size_override, parallel_override) =
-        resolve_runtime_load_sizing(ctx, config, requested, model_overrides);
-    let preflight = size_runtime_load_admission(
+    let preflight = read_runtime_load_file(
         &model_path,
         &spec,
-        ctx_size_override,
-        &hardware,
         local_only,
         restore.map(|(_, sources)| &sources.model),
     )
-    .await;
-    let admission = audit_runtime_model_load_result(
+    .await
+    .and_then(|file| {
+        let hardware =
+            prepared_load_sizing(ctx.node, prepared.as_ref(), model_overrides, &file.sizing);
+        let settings = runtime_load_settings(config, &spec, model_overrides, &file.sizing);
+        let sizing = resolve_runtime_load_sizing(ctx.options, config, requested, &settings);
+        let admission = size_runtime_load_admission(file, sizing.0, &hardware)?;
+        Ok((hardware, settings, sizing, admission))
+    });
+    let (hardware, settings, sizing, admission) = audit_runtime_model_load_result(
         preflight,
         runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
         load_started,
@@ -843,6 +897,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     .inspect_err(|_| {
         super::unload::unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
     })?;
+    let (ctx_size_override, parallel_override) = sizing;
     // Publish the resolved policy before advertising the serving assignment.
     skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let capacity_target = RuntimeCapacityTarget {
@@ -895,11 +950,9 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             capacity_budget_bytes: Some(capacity_budget_bytes),
             cache_type_k_override: cache_k,
             cache_type_v_override: cache_v,
-            n_batch_override: model_overrides.and_then(|m| m.batch),
-            n_ubatch_override: model_overrides.and_then(|m| m.ubatch),
-            flash_attention_override: model_overrides
-                .and_then(|m| m.flash_attention)
-                .unwrap_or(FlashAttentionType::Auto),
+            n_batch_override: settings.batch,
+            n_ubatch_override: settings.ubatch,
+            flash_attention_override: settings.flash_attention.unwrap_or(FlashAttentionType::Auto),
             parallel_override,
             local_source_required,
             split_topology_lock: None,

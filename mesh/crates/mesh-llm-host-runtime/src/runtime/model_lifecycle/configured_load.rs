@@ -1,6 +1,7 @@
 //! Cold configured loads use the same source and device planning as eager startup.
 use super::*;
 use crate::inference::skippy;
+use crate::runtime::startup_handles::startup_local_capacity_bytes;
 use crate::runtime::startup_models;
 use std::path::Path;
 
@@ -117,14 +118,65 @@ pub(super) async fn prepare_hardware(
     })
 }
 
+/// Resolve the device a model without a `[[models]]` row runs on, as at startup: `serve
+/// --device`, else `[defaults.hardware] device`. `--mmproj` belongs to the startup model, so
+/// this load doesn't take it.
+pub(super) fn prepare_unlisted(
+    options: &RuntimeOptions,
+    config: &plugin::MeshConfig,
+    name: &str,
+    node_capacity_bytes: u64,
+    node_ram_share_bytes: u64,
+) -> Result<Option<ConfiguredLoadPlan>> {
+    let default_device = startup_models::configured_default_gpu_id(config);
+    let Some(gpu_id) = startup_models::effective_startup_gpu_id(options, default_device.as_deref())
+    else {
+        return Ok(None);
+    };
+    let spec = startup_models::StartupModelSpec {
+        gpu_id: Some(gpu_id.clone()),
+        cli_device_override: startup_models::has_explicit_startup_device(options),
+        ..Default::default()
+    };
+    let mut plan = startup_models::StartupModelPlan {
+        declared_ref: name.to_string(),
+        gpu_id: Some(gpu_id),
+        ..Default::default()
+    };
+    startup_models::preflight_pinned_startup_models(
+        config,
+        std::slice::from_ref(&spec),
+        std::slice::from_mut(&mut plan),
+        options.llama_flavor,
+        None,
+    )?;
+    Ok(Some(ConfiguredLoadPlan {
+        capacity_bytes: plan_capacity_bytes(&plan, node_capacity_bytes, node_ram_share_bytes),
+        plan,
+    }))
+}
+
 fn capacity_bytes(
     ctx: &RunAutoRuntimeLoopContext<'_>,
     plan: &startup_models::StartupModelPlan,
 ) -> u64 {
-    plan.pinned_gpu
-        .as_ref()
-        .map(|gpu| gpu.allocatable_vram_bytes())
-        .unwrap_or_else(|| ctx.node.local_runtime_capacity_bytes())
+    plan_capacity_bytes(
+        plan,
+        ctx.node.local_runtime_capacity_bytes(),
+        ctx.node.advertised_memory.ram_offload_bytes,
+    )
+}
+
+fn plan_capacity_bytes(
+    plan: &startup_models::StartupModelPlan,
+    node_capacity_bytes: u64,
+    node_ram_share_bytes: u64,
+) -> u64 {
+    startup_local_capacity_bytes(
+        plan.pinned_gpu.as_ref(),
+        node_capacity_bytes,
+        node_ram_share_bytes,
+    )
 }
 
 fn local_onnx_policy_id(
@@ -181,6 +233,67 @@ mod tests {
             configured_model_id(&model, None, path),
             "example/encoder@01234567:onnx/model.onnx"
         );
+    }
+
+    #[test]
+    fn an_unlisted_model_keeps_the_device_serve_was_started_with() {
+        let config = plugin::MeshConfig::default();
+        let mut options = RuntimeOptions {
+            device: Some("cpu".to_string()),
+            ..RuntimeOptions::default()
+        };
+        let prepared = prepare_unlisted(&options, &config, "unlisted", 8_000, 500)
+            .expect("the CPU needs no GPU preflight")
+            .expect("an explicit device must reach the load");
+        assert_eq!(
+            startup_models::startup_device_override(prepared.plan.gpu_id.as_deref()).as_deref(),
+            Some("CPU")
+        );
+        assert!(prepared.plan.pinned_gpu.is_none());
+        assert_eq!(prepared.capacity_bytes, 8_000);
+
+        for device in [None, Some("auto".to_string())] {
+            options.device = device;
+            assert!(
+                prepare_unlisted(&options, &config, "unlisted", 8_000, 500)
+                    .expect("no device to resolve")
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn an_unlisted_model_takes_the_default_device_below_the_flag() {
+        let config: plugin::MeshConfig = toml::from_str(
+            "[gpu]\nassignment = \"pinned\"\n[defaults.hardware]\ndevice = \"cpu\"\n",
+        )
+        .expect("valid defaults");
+        let device = |options: &RuntimeOptions| {
+            prepare_unlisted(options, &config, "unlisted", 8_000, 500)
+                .expect("the CPU needs no GPU preflight")
+                .and_then(|prepared| prepared.plan.gpu_id)
+        };
+        assert_eq!(device(&RuntimeOptions::default()).as_deref(), Some("cpu"));
+        let flag = RuntimeOptions {
+            device: Some("CPU".to_string()),
+            ..RuntimeOptions::default()
+        };
+        assert_eq!(device(&flag).as_deref(), Some("CPU"));
+    }
+
+    #[test]
+    fn a_load_pinned_to_a_gpu_counts_the_ram_the_node_shares() {
+        let mut plan = startup_models::StartupModelPlan::default();
+        assert_eq!(plan_capacity_bytes(&plan, 8_000, 500), 8_000);
+        plan.pinned_gpu = Some(crate::runtime::StartupPinnedGpuTarget {
+            unified_memory: false,
+            index: 0,
+            stable_id: "pci:0000:01:00.0".to_string(),
+            backend_device: "CUDA0".to_string(),
+            vram_bytes: 3_000,
+            reserved_bytes: None,
+        });
+        assert_eq!(plan_capacity_bytes(&plan, 8_000, 500), 3_500);
     }
 
     #[test]

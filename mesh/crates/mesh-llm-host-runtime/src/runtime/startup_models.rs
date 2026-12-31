@@ -31,7 +31,7 @@ pub(super) struct StartupMeshCreationState {
     pub(super) requirements: MeshRequirements,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct StartupModelSpec {
     pub(super) model_ref: PathBuf,
     pub(super) declared_ref: Option<String>,
@@ -710,7 +710,8 @@ pub(super) fn chosen_cache_types<'a>(
     )
 }
 
-fn effective_startup_model_config(
+/// A model's `[[models]]` row, if any, over `[defaults]`. Later loads use it too.
+pub(super) fn effective_startup_model_config(
     model_ref: &str,
     model: Option<&plugin::ModelConfigEntry>,
     defaults: Option<&plugin::ModelConfigDefaults>,
@@ -795,7 +796,7 @@ fn configured_model_gpu_id(
 }
 
 /// Return the global device selector inherited by ad-hoc startup models.
-fn configured_default_gpu_id(config: &plugin::MeshConfig) -> Option<String> {
+pub(super) fn configured_default_gpu_id(config: &plugin::MeshConfig) -> Option<String> {
     config
         .defaults
         .as_ref()
@@ -832,7 +833,10 @@ fn matching_config_model<'a>(
 }
 
 /// Apply CLI device precedence without treating `--device auto` as a pin.
-fn effective_startup_gpu_id(options: &RuntimeOptions, persisted: Option<&str>) -> Option<String> {
+pub(super) fn effective_startup_gpu_id(
+    options: &RuntimeOptions,
+    persisted: Option<&str>,
+) -> Option<String> {
     options
         .device
         .as_deref()
@@ -842,7 +846,7 @@ fn effective_startup_gpu_id(options: &RuntimeOptions, persisted: Option<&str>) -
         .or_else(|| persisted.map(str::to_string))
 }
 
-fn has_explicit_startup_device(options: &RuntimeOptions) -> bool {
+pub(super) fn has_explicit_startup_device(options: &RuntimeOptions) -> bool {
     options.device.as_deref().is_some_and(|device| {
         let device = device.trim();
         !device.is_empty() && !device.eq_ignore_ascii_case("auto")
