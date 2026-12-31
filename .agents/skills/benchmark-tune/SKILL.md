@@ -98,7 +98,7 @@ Rules:
   for stricter raw throughput optimization.
 - Add `--debug-telemetry` when you need proof that speculative decoding is
   actually active. It runs trial children with Skippy debug telemetry mirrored
-  into `target/gpu-tune/.../serve.log`.
+  into the `serve.log` of each trial.
 
 ## Evidence
 
@@ -111,9 +111,10 @@ mesh-llm benchmark tune ... --json \
 ```
 
 For remote hosts, include host, branch, commit, binary path, command, and output
-path in the final report. Benchmark tune keeps per-trial logs under
-`target/gpu-tune/`; inspect those logs when a trial fails or startup readiness
-is slow.
+path in the final report. Benchmark tune keeps per-trial logs in a
+`mesh-llm-tune` folder in the system temporary directory, and the report gives
+the path of each one; inspect those logs when a trial fails or startup
+readiness is slow.
 
 Useful JSON fields:
 

@@ -13,6 +13,8 @@ pub const MESH_LLM_NO_UPDATE_CHECK_ENV: &str = "MESH_LLM_NO_UPDATE_CHECK";
 pub const MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV: &str = "MESH_LLM_NO_RUNTIME_DOWNLOAD";
 /// Overrides `network.dns_fallback`: accepts `never`, `if-system-empty`, or `deferred`.
 pub const MESH_LLM_DNS_FALLBACK_ENV: &str = "MESH_LLM_DNS_FALLBACK";
+/// Overrides `network.port_mapping`: `1` turns port mapping off, `0` on.
+pub const MESH_LLM_NO_PORT_MAPPING_ENV: &str = "MESH_LLM_NO_PORT_MAPPING";
 /// Hidden, undocumented, TEST-ONLY gate -- see [`benchmark_tune_trial_enabled`].
 pub const MESH_LLM_BENCHMARK_TUNE_TRIAL_ENV: &str = "MESH_LLM_BENCHMARK_TUNE_TRIAL";
 /// Hidden, undocumented, TEST-ONLY selector -- see [`event_system_trial_mode`].
@@ -33,6 +35,7 @@ pub const CONFIG_OVERRIDE_ENV_NAMES: &[&str] = &[
     MESH_LLM_NO_UPDATE_CHECK_ENV,
     MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV,
     MESH_LLM_DNS_FALLBACK_ENV,
+    MESH_LLM_NO_PORT_MAPPING_ENV,
     MESH_LLM_BENCHMARK_TUNE_TRIAL_ENV,
     MESH_LLM_EVENT_SYSTEM_TRIAL_MODE_ENV,
 ];
@@ -148,6 +151,11 @@ pub fn apply_env_overrides(config: &mut MeshConfig) -> Result<()> {
     {
         config.network.dns_fallback_override = Some(dns_fallback);
     }
+    if let Some(port_mapping) =
+        resolve_no_port_mapping_override(std::env::var_os(MESH_LLM_NO_PORT_MAPPING_ENV).as_deref())?
+    {
+        config.network.port_mapping_override = Some(port_mapping);
+    }
     Ok(())
 }
 
@@ -182,6 +190,12 @@ pub fn resolve_no_update_check_override(environment: Option<&OsStr>) -> Result<O
 /// accepted.
 pub fn resolve_no_runtime_download_override(environment: Option<&OsStr>) -> Result<Option<bool>> {
     resolve_no_override(MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV, environment)
+}
+
+/// The `network.port_mapping` value [`MESH_LLM_NO_PORT_MAPPING_ENV`] sets, if
+/// any. Only `1` and `0` are accepted.
+pub fn resolve_no_port_mapping_override(environment: Option<&OsStr>) -> Result<Option<bool>> {
+    resolve_no_override(MESH_LLM_NO_PORT_MAPPING_ENV, environment)
 }
 
 /// A `MESH_LLM_NO_*` variable: `1` turns the setting off, `0` on.
@@ -529,6 +543,7 @@ mod tests {
                 "MESH_LLM_NO_UPDATE_CHECK",
                 "MESH_LLM_NO_RUNTIME_DOWNLOAD",
                 "MESH_LLM_DNS_FALLBACK",
+                "MESH_LLM_NO_PORT_MAPPING",
                 "MESH_LLM_BENCHMARK_TUNE_TRIAL",
                 "MESH_LLM_EVENT_SYSTEM_TRIAL_MODE"
             ]
@@ -572,6 +587,20 @@ mod tests {
         for value in ["", "true", "eager", "Never"] {
             assert!(
                 resolve_dns_fallback_override(Some(OsStr::new(value))).is_err(),
+                "{value:?} must be rejected, never silently defaulted"
+            );
+        }
+    }
+
+    #[test]
+    fn no_port_mapping_accepts_only_one_or_zero() {
+        let resolve = |value: &str| resolve_no_port_mapping_override(Some(OsStr::new(value)));
+        assert_eq!(resolve_no_port_mapping_override(None).unwrap(), None);
+        assert_eq!(resolve("1").unwrap(), Some(false));
+        assert_eq!(resolve("0").unwrap(), Some(true));
+        for value in ["", "true", "yes"] {
+            assert!(
+                resolve(value).is_err(),
                 "{value:?} must be rejected, never silently defaulted"
             );
         }

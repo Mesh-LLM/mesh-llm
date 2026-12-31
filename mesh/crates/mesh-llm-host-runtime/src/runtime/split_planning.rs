@@ -365,12 +365,11 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
     )?;
     // A rated pool may be too small for the requested workload or miss the
     // network target. Protect a timed cut only when every selected stage has a rate.
-    let speed_aware = plan.throughput.is_some();
-    placement.log_plan(topology_id, model_ref, &plan, &stages, speed_aware);
+    placement.log_plan(topology_id, model_ref, &plan, &stages, &participant_by_id);
     Ok(PlannedRuntimeSliceTopology {
         stages,
         weight_limits,
-        speed_aware,
+        speed_aware: plan.throughput.is_some(),
         context_length: plan.context_length,
         slots: plan.parallel_lanes,
     })

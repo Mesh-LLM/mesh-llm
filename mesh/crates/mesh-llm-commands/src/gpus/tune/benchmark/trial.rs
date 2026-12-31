@@ -446,12 +446,17 @@ pub(crate) fn trial_startup_failure_from_log(log_path: &std::path::Path) -> Opti
 pub(crate) fn trial_startup_failure_from_log_line(line: &str) -> Option<String> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(line)
         && let Some(message) = value.get("message").and_then(|value| value.as_str())
-        && message.contains("Failed to start model")
+        && names_startup_failure(message)
     {
         return Some(message.to_string());
     }
-    line.contains("Failed to start model")
-        .then(|| line.trim().to_string())
+    names_startup_failure(line).then(|| line.trim().to_string())
+}
+
+/// A trial runs alone, so a node that waits for a peer never becomes ready.
+fn names_startup_failure(message: &str) -> bool {
+    message.contains("Failed to start model")
+        || message.contains(mesh_llm_events::WAITING_FOR_SPLIT_PEER)
 }
 
 pub(crate) fn send_chat_request_with_watchdog(

@@ -333,6 +333,7 @@ impl Node {
             quic_bind,
             relay_policy: config.relay.policy,
             dns_fallback: self.dns_fallback,
+            port_mapping: self.port_mapping,
             owner_keypair: Some(owner_keypair),
             local_mesh_requirements: crate::MeshRequirements::unrestricted(),
             local_endpoints: self.local_endpoints.clone(),
@@ -558,6 +559,7 @@ impl Node {
                 config.relay,
                 bind(Some(port)),
                 dns_fallback,
+                self.port_mapping,
             )
             .await
             {
@@ -573,6 +575,7 @@ impl Node {
             config.relay,
             bind(None),
             dns_fallback,
+            self.port_mapping,
         )
         .await?;
         Ok((endpoint, bind(None)))

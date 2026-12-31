@@ -83,19 +83,60 @@ impl NodeExchangePolicy {
                     result
                 }
             };
-        match result.error_status() {
-            Some(status @ (402 | 403)) => Err(policy_denial(
-                status,
-                result.deny_message(
-                    result.peer_caller,
-                    "OpenAI plugin policy denied the selected backend",
-                ),
-            )),
-            Some(_) => Err(hook_unavailable(
-                "required OpenAI plugin admission unavailable",
-            )),
-            None => Ok(()),
-        }
+        check_admission(result)
+    }
+}
+
+/// The plugin receives exactly the bytes admitted here. Bind the selected
+/// provider and the authenticated peer, never a caller-supplied identity.
+pub(crate) async fn admit_plugin_chat(
+    manager: &super::PluginManager,
+    provider: &str,
+    url: &url::Url,
+    body: &[u8],
+    peer: Option<iroh::EndpointId>,
+) -> InferenceResult<()> {
+    if !manager.has_exchange_hooks().await {
+        return Ok(());
+    }
+    let mut event = super::request_event(
+        uuid::Uuid::new_v4().to_string(),
+        "chat_completions",
+        "POST",
+        "/v1/chat/completions",
+        body,
+        Default::default(),
+        peer.is_some(),
+    );
+    event["phase"] = json!("backend_selected");
+    event["observation_point"] = json!("backend_dispatch");
+    event["provider"] = json!(provider);
+    event["target"] = json!(url.origin().ascii_serialization());
+    event["attempt"] = json!(1);
+    if let Some(peer) = peer {
+        event["requested_by_node_id"] = json!(hex::encode(peer.as_bytes()));
+    }
+    event["effective_request_wire_digest"] = event["request_wire_digest"].take();
+    event.as_object_mut().unwrap().remove("request_wire_digest");
+    let mut result = manager.exchange_phase(event).await;
+    // Keep operator reasons private on native calls, as on typed dispatch.
+    result.peer_caller = true;
+    check_admission(result)
+}
+
+fn check_admission(result: super::exchange_lifecycle::PhaseResult) -> InferenceResult<()> {
+    match result.error_status() {
+        Some(status @ (402 | 403)) => Err(policy_denial(
+            status,
+            result.deny_message(
+                result.peer_caller,
+                "OpenAI plugin policy denied the selected backend",
+            ),
+        )),
+        Some(_) => Err(hook_unavailable(
+            "required OpenAI plugin admission unavailable",
+        )),
+        None => Ok(()),
     }
 }
 #[async_trait]

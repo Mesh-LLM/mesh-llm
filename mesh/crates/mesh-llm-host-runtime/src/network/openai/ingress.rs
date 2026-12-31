@@ -34,7 +34,7 @@ mod lifecycle_typed_frontend_live_tests;
 #[path = "ingress/local_response_headers_tests.rs"]
 mod local_response_headers_tests;
 mod missing_model;
-pub(super) mod plugin_gpu_handoff;
+pub(crate) mod plugin_gpu_handoff;
 #[cfg(test)]
 #[path = "ingress/private_scope_tests.rs"]
 mod private_scope_tests;
@@ -1731,6 +1731,7 @@ pub(crate) async fn api_proxy(
     else {
         return;
     };
+    node.record_native_api_listener(listener.ipv4(), port);
 
     loop {
         let (tcp_stream, _addr) = match listener.accept().await {
@@ -1781,6 +1782,7 @@ pub(crate) async fn bootstrap_proxy(
             return;
         }
     };
+    node.record_native_api_listener(listener.ipv4(), port);
     let _ = emit_event(OutputEvent::Info {
         message: format!("API ready (bootstrap): http://localhost:{port}"),
         context: Some("bootstrap_proxy".to_string()),

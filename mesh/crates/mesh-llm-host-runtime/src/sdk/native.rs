@@ -160,10 +160,10 @@ impl EmbeddedServeHandle {
         self.native_node()?.native_models().await
     }
 
-    /// Execute against the exact discovered provider without loopback HTTP.
+    /// Execute against the exact discovered provider.
     ///
-    /// A local target executes in process. A remote target uses native mesh
-    /// transport. There is no fallback to a provider with different controls.
+    /// Peer transport is native QUIC. Built-in backends execute in process.
+    /// The selected provider calls a plugin target over its HTTP endpoint.
     pub async fn chat_completion(
         &self,
         target: ModelTarget,

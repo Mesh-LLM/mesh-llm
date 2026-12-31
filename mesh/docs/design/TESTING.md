@@ -15,18 +15,9 @@ workspace:
 - keep a `// SAFETY:` comment beside every mutation explaining the serialized
   scope.
 
-The crates intentionally do not share a Rust dev-dependency just for this
-test helper. Build scripts have an isolated process boundary; runtime startup
-code retains explicit safety notes and audit TODOs until its single-threaded
-ordering is proven. The repository-level census check covers
-all 17 files from the original 128-comment audit and rejects a test mutation
-that is not covered by `#[serial]`:
-
-```bash
-just check-env-mutation-contract
-```
-
-The same check runs through `scripts/tests` in the normal CI validation path.
+Keep the guard in the crate that owns the test. Review the guard, the
+serialization boundary and the safety comment together. Build scripts run
+in their own processes.
 
 ### 0. Inspect local GPUs
 
@@ -42,7 +33,7 @@ mesh-llm gpus detect --json | jq .
 
 ### 0-sim. Synthetic runtime and virtual hardware personas (no Skippy / weights required)
 
-For fast local verification of hardware tiers, capacity budgets, multi-node QUIC routing, OpenAI tool-calling/streaming, and fault injection without compiling a Skippy native runtime or downloading model weights:
+On macOS or Linux, use the synthetic runtime for fast local verification of hardware tiers, capacity budgets, multi-node QUIC routing, OpenAI tool-calling/streaming, and fault injection without compiling a Skippy native runtime or downloading model weights:
 
 ```bash
 just build-sim
@@ -59,7 +50,9 @@ just test-sim
 
 ### 0a. Startup config smoke
 
-Create `~/.mesh-llm/config.toml`:
+Use a fresh test profile so the checks below leave your usual configuration
+alone. In `~/.mesh-llm/config.toml`, substitute the actual paths to a vision
+model and its matching projector.
 
 ```toml
 version = 1
@@ -68,11 +61,15 @@ version = 1
 assignment = "auto"
 
 [[models]]
-model = "Qwen2.5-3B"
+model = "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"
 
 [[models]]
 model = "/absolute/path/to/qwen2.5-vl.gguf"
+
+[models.multimodal]
 mmproj = "/absolute/path/to/mmproj.gguf"
+
+[models.model_fit]
 ctx_size = 8192
 ```
 
@@ -83,10 +80,12 @@ mesh-llm serve
 ```
 
 - Both configured startup models should be considered for launch
-- If `[[models]]` is empty, `mesh-llm serve` should print a `⚠️` warning, show help, and exit cleanly
-- Explicit `--model` or `--gguf` should ignore configured `[[models]]` for
-  model selection and tuning, except that an exact, unique `--model` ref may
-  inherit its configured pinned GPU selector
+- With no startup models or peers, `mesh-llm serve` should stay running and idle.
+  Check `/api/status` on port 3131 and `/v1/models` on port 9337. An empty
+  model list is valid.
+- Explicit `--model` or `--gguf` replaces the startup list. Applicable
+  `[defaults]` settings still apply. See the [configuration reference](https://meshllm.cloud/docs/configuration/config-reference/).
+
 - Explicit `--ctx-size` should override configured `ctx_size`
 - Explicit `--device` should override persisted device selectors under pinned
   or automatic assignment. Backend names resolve to a detected device, `CPU`
@@ -111,8 +110,10 @@ version = 1
 assignment = "pinned"
 
 [[models]]
-model = "Qwen2.5-3B"
-gpu_id = "pci:0000:65:00.0"
+model = "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"
+
+[models.hardware]
+device = "pci:0000:65:00.0"
 ```
 
 Start the node:
@@ -121,31 +122,32 @@ Start the node:
 mesh-llm serve
 ```
 
-- Startup should succeed only when `gpu_id` matches a valid local pinnable stable ID from `mesh-llm gpus`
+- Startup should succeed only when `hardware.device` matches a valid local pinnable stable ID from `mesh-llm gpus`
 - If the pinned ID is missing, ambiguous, unsupported, or stale, startup should fail closed before local launch
-- Explicit `mesh-llm serve --model ...` keeps the CLI model path, context, and
-  projector choices. When the ref exactly matches one configured model, only
-  that model's effective pinned GPU selector is carried forward and resolved
-  from its stable ID to the backend device name. Unmatched refs and all
-  `--gguf` paths carry no configured model identity but may inherit only
-  `defaults.hardware.device`; duplicate configured refs are rejected as
-  ambiguous because the CLI has no profile selector.
-- Do not use GPU indexes, `index:*`, or backend-device names like `CUDA0` / `HIP0` / `MTL0` as `gpu_id`
+- Check `--model` with one exact configured match. Mesh should resolve that
+  entry's pinned GPU to the local backend device. Duplicate matches are
+  ambiguous. Unmatched refs and `--gguf` can inherit `defaults.hardware.device`.
+  Explicit `--ctx-size` and `--mmproj` still take precedence.
+
+- Do not use GPU indexes, `index:*`, or backend-device names like `CUDA0` / `HIP0` / `MTL0` as `hardware.device`
 - Backend-device names are accepted only through the explicit CLI `--device`
-  override. Persisted `gpu_id` values remain stable IDs.
+  override. Persisted `hardware.device` values remain stable IDs.
 
 ### 0c. Requirement-aware mesh smoke
 
 Create an unrestricted mesh:
 
 ```bash
-mesh-llm serve --model Qwen3-8B-Q4_K_M
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
-Create a release-attestation-required public mesh:
+To test public discovery with admission requirements, use builds signed by
+your trusted release signer. Replace the example public key in both examples
+and use your test owner keystore. The `--publish` command advertises this
+mesh publicly.
 
 ```bash
-mesh-llm serve --model Qwen3-8B-Q4_K_M --publish \
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --publish \
   --require-release-attestation \
   --release-signer-key ed25519:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
   --owner-key ~/.mesh-llm/owner-keystore.json \
@@ -166,10 +168,10 @@ require_release_attestation = true
 release_signer_keys = ["ed25519:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]
 ```
 
-Join via signed bootstrap token:
+Save the signed bootstrap token in `invite.txt` on the joining machine.
 
 ```bash
-mesh-llm serve --join <signed-bootstrap-token>
+mesh-llm serve --join-file invite.txt
 ```
 
 - `mesh-llm runtime bootstrap --port 3131` should show the local owner-control
@@ -195,12 +197,12 @@ Run these manual checks after changes to `runtime/interactive.rs` or `cli/output
 
 | Shell | Setup | Expected result |
 |---|---|---|
-| Plain terminal | `mesh-llm serve --model Qwen2.5-3B` | Dashboard renders, resizes cleanly, `Tab`/`Shift-Tab` focus panels, `Enter` or `z` opens the focused panel full screen, `Esc` or `z` returns to the multi-panel view, terminal text selection works, `h`/`i`/`q` work, and exit restores the prompt. |
-| Piped stdin | `true | mesh-llm serve --model Qwen2.5-3B` | No line reader is spawned; pretty output stays line-oriented. |
-| Unsupported terminal | `TERM=dumb mesh-llm serve --model Qwen2.5-3B` | Dashboard is disabled and pretty output uses fallback lines. |
-| tmux, mouse off | `tmux new 'mesh-llm serve --model Qwen2.5-3B'` | Dashboard renders and exits cleanly; keyboard navigation works. |
+| Plain terminal | `mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M` | Dashboard renders, resizes cleanly, `Tab`/`Shift-Tab` focus panels, `Enter` or `z` opens the focused panel full screen, `Esc` or `z` returns to the multi-panel view, terminal text selection works, `h`/`i`/`q` work, and exit restores the prompt. |
+| Piped stdin | `true | mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M` | No line reader is spawned; pretty output stays line-oriented. |
+| Unsupported terminal | `TERM=dumb mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M` | Dashboard is disabled and pretty output uses fallback lines. |
+| tmux, mouse off | `tmux new 'mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M'` | Dashboard renders and exits cleanly; keyboard navigation works. |
 | tmux, mouse on | Inside tmux: `set -g mouse on`, then run mesh-llm | Dashboard renders and exits cleanly; terminal/tmux text selection remains usable. |
-| GNU screen default | `screen mesh-llm serve --model Qwen2.5-3B` | If the alternate screen is unavailable, fallback behavior or clean restoration is acceptable. |
+| GNU screen default | `screen mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M` | If the alternate screen is unavailable, fallback behavior or clean restoration is acceptable. |
 | GNU screen altscreen | In `~/.screenrc`: `altscreen on`, then run mesh-llm | Dashboard enters/leaves the alternate screen cleanly. |
 
 For terminal restoration QA:
@@ -212,157 +214,28 @@ For terminal restoration QA:
 - Press `q` and `Ctrl+C`; the cursor should be visible and the shell prompt should not remain in raw mode.
 - A `SIGKILL` (`kill -9`) cannot run in-process cleanup. If a terminal is left corrupted after a hard kill, recover with `reset` or by closing the terminal pane.
 
-### 0d. Agent tool-call reliability
+### 0e. Agent tool-call reliability
 
-> **Unavailable.** The `cargo xtool` commands were removed from this repository
-> with `tools/xtask`, and nothing replaces them. The text below describes the
-> workflow as it was, for reference only. Do not try to run it.
+On macOS or Linux, run `just test-sim` for the two-node synthetic routing,
+streaming, tool-call and fault checks. For a live model, start a
+[tool-capable model](https://meshllm.cloud/docs/integrations/agents/) and test
+the following cases with an agent or OpenAI-compatible client.
 
-Run the direct tool-call probe when changing OpenAI chat-completions routing,
-agent integrations, MoA reducer behavior, or anything that may affect
-`tools` / `tool_calls` / tool-result continuation:
+1. Ask the model to call a function with a known argument. Verify that the
+   response contains a structured `tool_calls` entry and valid arguments.
+2. Return a deterministic result with the matching call ID. Verify the next
+   assistant message uses that result.
+3. Repeat with streaming enabled. Reassemble each call's argument fragments
+   before parsing the JSON.
+4. Repeat several turns with a shared prefix. Check the runtime logs for
+   decode failures, stalled requests and cache reuse. Record the model,
+   runtime, context size and number of turns so the run can be repeated.
 
-```bash
-cargo xtool automation stability tool-call \
-  --base-url http://127.0.0.1:9337/v1 \
-  --models auto,mesh \
-  --attempts 3 \
-  --output target/agent-tool-call-reliability/results.jsonl
-```
+The former nightly and KV loop commands were retired with the in-tree
+runtime. The synthetic tests cover the host's handling of tool calls.
+They do not measure a real model's reliability or KV cache performance.
 
-- `tool_call` and `stream_tool_call` require real OpenAI-style function calls,
-  not prose that says a tool would be used
-- `tool_result` and `stream_tool_result` verify that the assistant can continue
-  after a matching tool result and include the deterministic fixture value
-- `--print-plan` is side-effect-free and emits machine-readable JSON
-- use `--skip-streaming` only when intentionally narrowing a local diagnosis to
-  non-streaming chat-completions
-
-### 0e. Nightly stability harness
-
-Use the repeatable stability harness when you want black-box evidence that a
-live mesh endpoint stays usable across repeated chat, streaming, tool-call, and
-optional agent-client checks:
-
-```bash
-cargo xtool automation stability nightly \
-  --base-url http://127.0.0.1:9337/v1 \
-  --models auto,mesh \
-  --attempts 5 \
-  --agent-smokes opencode,pi,goose \
-  --output-dir target/nightly-stability/local
-```
-
-- the harness attaches to an existing OpenAI-compatible `/v1` endpoint; it does
-  not start nodes, load models, publish to the public mesh, or change routing
-  policy
-- direct OpenAI surface probes write `results.jsonl` with `/v1/models`,
-  non-streaming chat, streaming chat, HTTP status, elapsed time, and TTFT where
-  applicable
-- the merged tool-call probe remains the canonical tool-call validator; this
-  harness invokes it and records its command/log path instead of reimplementing
-  tool-call parsing
-- optional OpenCode, Pi, and Goose smokes reuse the existing CI agent fixtures;
-  missing optional CLIs are recorded as `PREREQ` rather than a stability failure
-- every run writes `manifest.json`, `commands.jsonl`, `results.jsonl`,
-  `summary.json`, `summary.md`, and `logs/`
-- `--print-plan` is side-effect-free and shows the exact checks/artifacts that
-  would run
-
-The daily GitHub schedule is paused pending setup qualification, so the
-workflow is manual-only through `workflow_dispatch`. When the schedule
-returns, runs are opt-in through `MESH_NIGHTLY_STABILITY_ENABLED=1` and a
-configured `MESH_NIGHTLY_STABILITY_BASE_URL` (or the existing agent endpoint
-variables). The dispatch wrapper calls the reusable `nightly-stability-run.yml`
-workflow so maintainers can reuse the same harness execution from other
-workflows or lab jobs. The job summary includes the timing snapshot from
-`summary.md`, so day-over-day drift can be checked without opening JSONL
-artifacts. The reusable workflow is fixed to GitHub-hosted Ubuntu; it never
-accepts caller-provided runner labels because it checks out the caller's
-repository content. It is intentionally evidence-producing and non-required:
-failed nightlies should guide stabilization work, not block unrelated pull
-requests.
-
-The reusable run also invokes `cargo xtool automation stability kv-tool-loop` by default. Use
-`MESH_NIGHTLY_KV_MODELS` to select the direct model IDs and the bounded
-`MESH_NIGHTLY_KV_{ATTEMPTS,PRESSURE_TURNS,OVERLAP_REQUESTS,MIN_CACHED_TOKENS,SUFFIX_PREFILL_LIMIT}`
-variables to tune the live probe. A manual run may set `skip_kv_tool_loop` for
-a deliberately narrower diagnosis. Both harnesses run to completion, publish
-their summaries and evidence, and then preserve either failure as the job
-result.
-
-### 0f. KV/tool-loop stability certification
-
-Run the KV/tool-loop certification probe when changing Skippy KV slot cleanup,
-prefix-cache lookup, agent tool-loop behavior, or any runtime path related to
-issues where repeated tool calls eventually hit `llama_decode failed` or low
-same-prefix cache reuse.
-
-```bash
-cargo xtool automation stability kv-tool-loop \
-  --base-url http://127.0.0.1:9337/v1 \
-  --models Qwen/Qwen2.5-3B-Instruct-GGUF:q4_k_m \
-  --attempts 5 \
-  --pressure-turns 8 \
-  --timeout 180 \
-  --min-cached-tokens 2048 \
-  --suffix-prefill-limit 256 \
-  --native-log ~/.mesh-llm/runtime/<pid>/logs/skippy-native.log \
-  --output-dir target/kv-tool-loop-stability/local
-```
-
-- the probe attaches to an existing `/v1/chat/completions` endpoint; it does
-  not start nodes, load models, join a mesh, or change routing policy
-- each attempt runs a growing non-streaming tool-result conversation with a
-  long stable system prefix, repeated pressure turns, a second forced tool
-  call, and final recall of both deterministic tool facts
-- `same_prefix_cache` warms the same long prefix with one tail and measures a
-  different tail; `exact_prefix_cache` verifies the identical-body cache path
-  still works
-- `--min-cached-tokens 2048` matches the known Qwen 3B reproduction shape where
-  healthy same-prefix reuse is near the shared prefix, not the 256-token floor
-- `--native-log` scans Skippy native logs for `failed to find a memory slot`,
-  `llama_decode failed`, and proactive eviction errors appended after the
-  certification starts, so stale failures in long-lived logs do not fail a
-  clean run
-- every run writes `manifest.json`, `results.jsonl`, `summary.json`,
-  `summary.md`, and sanitized transcript JSONL under `transcripts/`; the
-  transcript directory is reset at run start to keep repeated `latest` runs
-  auditable
-- `--print-plan` is side-effect-free and emits the exact models, thresholds,
-  runtime options, checks, and evidence files that would be produced
-
-This certification is deliberately a lab/release-confidence check, not a
-required PR gate. Use it to prove KV/cache stability on a real direct-model
-endpoint after local unit tests and before relying on agent workloads such as
-Goose, Pi, or OpenCode for broad smoke coverage.
-
-The separate `nightly-kv-coverage.yml` workflow expands the deterministic
-radix-lease and blob-ownership state machines on a pinned public CPU image;
-its daily schedule is paused and it runs through manual dispatch. It records
-exact seed and step budgets plus the source SHA, and preserves the seed/step
-trace in its uploaded log. Repository variables
-`MESH_NIGHTLY_KV_STATE_MACHINE_SEEDS` and
-`MESH_NIGHTLY_KV_STATE_MACHINE_STEPS` may raise or lower the bounded corpus;
-`MESH_NIGHTLY_KV_COVERAGE_ENABLED=0` disables the scheduled run again once the
-schedule is restored. Manual dispatch still executes trusted `main` on
-GitHub-hosted infrastructure.
-
-The daily llama canary, pin advances, and explicit forced certification all
-use the complete `ci/llama-canary/family-certified.json` roster: 83 causal
-split targets plus six non-chat workloads. Trigger labels do not filter model
-coverage. Causal rows use product-approved topology cuts; non-chat rows require
-class-specific smoke and independent CPU oracle evidence, never split proof.
-
-The canary runs as a linear `preflight -> candidate -> verification -> publish`
-pipeline. Preflight validates the immutable plan and every pinned cache file
-before any coding agent starts. Changed pins get one candidate pass and one
-fresh independent verification pass on the exact candidate; a red family pass
-retains evidence and stops rather than creating another agent/candidate cycle.
-Process-supervision or cache-readiness failures are infrastructure failures and
-must not be presented to the coding agent as source repair work.
-
-### 0g. Logging workflow certification
+### 0f. Logging workflow certification
 
 Use the request logging checks after changing the trusted-local logging service,
 the Logs console, logging configuration, terminal projection, or its privacy
@@ -441,10 +314,14 @@ route, theme, viewport, selector, and axe rule in the certification evidence.
 
 ## Single-model permutations
 
+For examples with two machines, save the first node's invite token in
+`invite.txt` on the joining machine. Run one foreground node per terminal.
+Stop the previous example before reusing its ports.
+
 ### 1. Solo (single node)
 
 ```bash
-mesh-llm serve --model Qwen2.5-3B --console 3131
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --console 3131
 ```
 
 - API on `:9337`, console on `:3131`
@@ -454,7 +331,7 @@ mesh-llm serve --model Qwen2.5-3B --console 3131
 ### 1a. Headless mode (API-only, no embedded UI)
 
 ```bash
-mesh-llm serve --model Qwen2.5-3B --headless --console 3131
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --headless --console 3131
 ```
 
 - API on `:9337`, management API on `:3131`
@@ -469,9 +346,9 @@ This mode is intended for headless server deployments where the embedded web UI 
 
 ```bash
 # node A (more VRAM, becomes host)
-mesh-llm serve --model Qwen2.5-32B --bind-port 7842
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --bind-port 7842
 # node B (joins)
-mesh-llm serve --model Qwen2.5-32B --join <TOKEN>
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --join-file invite.txt
 ```
 
 - Both nodes run solo (no split) — each is its own host
@@ -494,7 +371,7 @@ mesh-llm serve \
   --model meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers@0d6f65863c57efa6fdd59d827eedd4f50e22cb27 \
   --split \
   --max-vram 3 \
-  --join <TOKEN> \
+  --join-file invite.txt \
   --bind-port 7843 \
   --port 9447 \
   --console 3232
@@ -538,7 +415,7 @@ mesh-llm serve \
 > **CI coverage:** the `Inference smoke (CPU)` job in `.github/workflows/ci.yml`
 > runs this split with `scripts/ci-two-node-split-smoke.py` (#3261): a seed
 > with `--split` and a worker that joins it, on CPU, in throwaway homes with
-> ephemeral keys. It passes only when the coordinator places stages on two
+> separate persistent test keys. It passes only when the coordinator places stages on two
 > distinct nodes and a chat completion to this layer package comes back. GPU
 > backends and splits over more than two nodes are not covered; run the steps
 > above by hand before trusting a change there. The steps above start and
@@ -561,10 +438,10 @@ host-to-host interface explicitly:
 
 ```bash
 # seed on the routable management IP
-mesh-llm serve --model Qwen2.5-32B --split --bind-ip 10.1.2.3 --bind-port 7842
+mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split --bind-ip 10.1.2.3 --bind-port 7842
 
 # worker joins the printed token
-mesh-llm serve --model Qwen2.5-32B --split --join <TOKEN>
+mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split --join-file invite.txt
 ```
 
 - Decode the invite token and confirm Docker/CNI bridge addresses such as
@@ -592,16 +469,20 @@ sidecar, or stage part.
 
 ### 4. Two GPU nodes, model too big for one
 
-When the model exceeds host VRAM, split happens automatically without `--split`.
+Start the same supported layer package on both serving nodes without
+`--split`. If it exceeds one node's capacity, check that the nodes have
+enough combined memory and the topology reports two ready stages. The
+default startup policy can wait for peers. With `fail_fast` enabled, the
+first node may exit before a peer joins. See [Running large models](https://meshllm.cloud/docs/running-models/running-large-models/).
 
 ### 5. Lite client (no GPU)
 
 ```bash
-mesh-llm client --join <TOKEN> --port 9555
+mesh-llm client --join-file invite.txt --port 9555
 ```
 
 - Uses ephemeral key (unique identity, works on same machine as GPU node)
-- `/v1/models` lists all served models from gossip
+- `/v1/models` lists available LLMs. Use `/mesh/v1/models` for all workloads.
 - API tunneled to correct host per model via QUIC
 - VRAM total excludes client
 
@@ -610,57 +491,56 @@ mesh-llm client --join <TOKEN> --port 9555
 ### 6. Two nodes, different models
 
 ```bash
-# node A: seeds mesh with two models, serves 3B
-mesh-llm serve --model Qwen2.5-3B --model GLM-4.7-Flash --console 3131
-# node B: joins, auto-assigned to GLM (needed, on disk)
-mesh-llm serve --join <TOKEN>
+# Machine A
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
+# Machine B
+mesh-llm serve --join-file invite.txt --model unsloth/Qwen3-1.7B-GGUF:Q4_K_M
 ```
 
-- `/v1/models` on either node lists both models
-- Requesting GLM from node A routes via QUIC to node B
-- Requesting 3B from node B routes via QUIC to node A
-- Both run solo (no tensor split)
-- Console shows both models warm with node counts
+- Check `/v1/models` on both machines for both IDs.
+- Send a chat request to each machine naming the other machine's model.
+  Verify that the remote node serves it.
+- Check that each node runs its own model without a split.
 
-Compatibility result:
-- Verified on 2026-04-02 with the current `codex/model-identity-design` branch on node 1 and the latest GitHub release `v0.54.0` on node 2.
+Historical compatibility check on 2026-04-02
+
+- Node 1 ran `codex/model-identity-design` and node 2 ran `v0.54.0`.
 - Node 1 served `Llama-3.2-1B-Instruct-Q4_K_M`; node 2 served `Qwen3-4B-Q4_K_M`.
 - `/api/models` and `/v1/models` agreed on the same warm model list from both nodes.
 - Chat from node 1 to node 2's model succeeded, and chat from node 2 to node 1's model succeeded.
 
-### 7. Auto-assignment
+### 7. Join with no startup model
+
+On a fresh machine without configured models, join machine A.
 
 ```bash
-# seeder declares two models
-mesh-llm serve --model Qwen2.5-3B --model GLM-4.7-Flash
-# joiner with no --model
-mesh-llm serve --join <TOKEN>
+mesh-llm serve --join-file invite.txt
 ```
 
-- Joiner scans the Hugging Face cache and picks an unserved model already on disk
-- Log: "Selected to serve GLM-4.7-Flash (needed by mesh, already on disk)"
+Check that the joining node can reach the first node's model. Inspect the
+local runtime separately with `mesh-llm status`. Joining a mesh does not
+guarantee that a particular cached model will load on the new node.
 
 ### 8. Lite client with multi-model
 
 ```bash
 # GPU nodes running as above
-mesh-llm client --join <TOKEN> --port 9555
+mesh-llm client --join-file invite.txt --port 9555
 ```
 
-- Client sees all models via gossip (ephemeral key = unique identity)
-- `/v1/models` lists all served models
+- Check that `/v1/models` lists both LLMs once they are available.
 - Routes to correct host per model
 - Streaming works through cross-model QUIC tunnel
 
 ### 9. Unload a model
 
-```bash
-mesh-llm unload GLM-4.7-Flash-Q4_K_M
-```
+On machine B, use `mesh-llm status` to identify the local model. Unload it
+by its exact ID. Check that the node stays up and the other machine's model
+still answers requests.
 
-- Node serving that model exits cleanly
-- Other nodes unaffected
-- Model goes cold in console
+```bash
+mesh-llm unload unsloth/Qwen3-1.7B-GGUF:Q4_K_M
+```
 
 ### 9a. Local runtime load/unload and local status view
 
@@ -728,7 +608,7 @@ just build
 
 ```bash
 # With --mesh-name (deterministic ID)
-mesh-llm serve --model Qwen2.5-3B --mesh-name "test-mesh"
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --mesh-name "test-mesh"
 ```
 
 - Log: `📌 Mesh ID: <hex>`
@@ -740,9 +620,9 @@ mesh-llm serve --model Qwen2.5-3B --mesh-name "test-mesh"
 
 ```bash
 # Originator
-mesh-llm serve --model Qwen2.5-3B --mesh-name "test-mesh"
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --mesh-name "test-mesh"
 # Joiner
-mesh-llm serve --model Qwen2.5-3B --join <TOKEN>
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --join-file invite.txt
 ```
 
 - Joiner log: `📌 Mesh ID: <same hex as originator>`
@@ -761,22 +641,22 @@ mesh-llm serve --model Qwen2.5-3B --join <TOKEN>
 
 ```bash
 # Originator (already running)
-mesh-llm serve --model Qwen2.5-3B --port 8090
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --port 8090
 # Joiner
-mesh-llm serve --model Qwen2.5-3B --join <TOKEN> --port 8091
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --join-file invite.txt --port 8091
 ```
 
 - Joiner log: `⚡ API ready (bootstrap): http://localhost:8091`
 - BEFORE the joiner finishes its local embedded runtime startup:
   - `curl localhost:8091/v1/models` → lists mesh models
-  - `curl localhost:8091/v1/chat/completions` → inference via tunnel to originator
+  - a `POST /v1/chat/completions` request on port 8091 can route to the originator
 - Log: `⚡ Bootstrap proxy handing off to full API proxy`
 - After handoff, API continues working (now served locally or via election)
 
 ### 20. Bootstrap proxy not started for originator
 
 ```bash
-mesh-llm serve --model Qwen2.5-3B
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
 - No `⚡ API ready (bootstrap)` message (only joiners get bootstrap proxy)
@@ -798,25 +678,27 @@ mesh-llm
 ### 22. Join and observe via console
 
 ```bash
-mesh-llm client --auto
-# In browser: http://localhost:3131 → observe status/discovery
-# Or join explicitly from the CLI:
-mesh-llm client --join <token>
+mesh-llm client --join-file invite.txt
 ```
 
-- CLI join triggers full flow: connect → gossip → assign model → download → serve
-- Console updates: status, peers, model name all reflect new state
-- Inference port starts working after model loads
+Open `http://localhost:3131` to check connectivity. Once the serving node
+advertises a model, verify that the client can route a chat request without
+running that model locally. To test public discovery instead, use
+`mesh-llm client --auto` with a prompt suitable for a public provider.
 
 ### 23. Management API while serving
 
+Define `mesh_curl` as in section 9a in the second terminal before sending
+the POST. The event stream normally stays open, so the sample stops after
+five seconds.
+
 ```bash
-mesh-llm serve --auto
-# After serving:
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
+# In a second terminal after startup:
 curl localhost:3131/api/status   # JSON: node, peers, routing, mesh_id, mesh_name
-curl localhost:3131/api/events   # SSE stream
+curl --max-time 5 localhost:3131/api/events   # Stop sampling SSE after 5 seconds
 curl 'localhost:3131/api/search?q=qwen&catalog=true&artifact=gguf&limit=5' # JSON search results
-curl -X POST localhost:3131/api/model-interests \
+mesh_curl -X POST localhost:3131/api/model-interests \
   -H 'Content-Type: application/json' \
   -d '{"model_ref":"Qwen3-Coder-Next-Q4_K_M","source":"ui"}'
 curl localhost:3131/api/model-interests
@@ -860,44 +742,28 @@ curl localhost:3131/api/discover # Nostr meshes (current mesh marked by mesh_id)
 - The deterministic crate fixture uses loopback listeners and a fake model
   backend; it requires no external network or model download.
 
-### 25. OpenAI guardrail corpus smoke
+### 25. OpenAI guardrail smoke
 
-Enable the server-side guardrail mode first. Either start the runtime in that
-mode or update the running process without restarting it:
-
-```bash
-mesh-llm serve --model MiniMax-M2.5-Q4_K_M --mesh-guardrails metrics
-# or, for an already-running node:
-mesh-llm runtime guardrails --mode metrics --port 3131
-curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
-```
+Start a local Skippy-backed model with guardrail metrics enabled.
 
 ```bash
-just automation-run automation guardrail-corpus \
-  --base-url http://127.0.0.1:9337/v1 \
-  --model MiniMax-M2.5-Q4_K_M \
-  --guardrail-mode metrics \
-  --trials 20 \
-  --out .sisyphus/evidence/openai-guardrail-corpus.json
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --mesh-guardrails metrics
 ```
 
-- Phase 0 stays off by default. `metrics` and `enforce` are opt-in.
-- `--guardrail-mode` only records request intent and sends the matching
-  `mesh_guardrails` request override. It does not reconfigure the server; use
-  `--mesh-guardrails`, `mesh-llm runtime guardrails`, or the management API
-  for server-side activation.
-- Endpoint failure leaves incomplete live evidence and returns nonzero. For
-  a deliberate synthetic corpus check, use `--base-url fake://local`; its
-  report labels every row as fake evidence and does not qualify the runtime.
-- The corpus covers streaming pass-through, native tool-call validation,
-  structured `_mesh_respond` output, strict structured output, and the
-  unsupported real tools plus strict structured combination.
-- The command is a reliability check, not a hard constrained decoding promise.
+For an already running node, use `mesh-llm runtime guardrails --mode metrics
+--port 3131`. Check the runtime mode and send a request from another terminal.
 
-If a Python sidecar baseline is available, you may optionally run a smoke
-comparison on the same corpus to compare behavior before and after this
-adaptation. Treat it as a local comparison aid only; it is not a mandatory
-implementation gate.
+```bash
+curl -fsS http://127.0.0.1:3131/api/status | jq '.runtime.openai_guardrails'
+curl -fsS http://127.0.0.1:9337/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"unsloth/Qwen3-0.6B-GGUF:Q4_K_M","messages":[{"role":"user","content":"Say hello."}]}' \
+  | jq '.choices[0].message'
+```
+
+Check that the mode is `metrics` and the request completes. Test streaming,
+tool calls and structured output separately before drawing conclusions
+about enforcement. Restore the original mode after the test.
 
 ## Resilience
 
@@ -916,7 +782,7 @@ implementation gate.
 
 ### 12. Node rejoin
 
-- Kill a node, restart it with `--join <token>`
+- Kill a node, restart it with `--join-file invite.txt`
 - Rejoin loop (60s) reconnects to bootstrap if connection drops
 - Inbound reconnection clears dead_peers entry
 - The first connection back after losing all of them, in either direction, clears
@@ -950,14 +816,11 @@ Config and inventory mutation must use `mesh-llm-control/2`; `mesh-llm/1` no lon
 
 ### Verifying protobuf gossip in logs
 
-After two nodes connect, look for log lines indicating gossip was exchanged:
-
-```
-DEBUG mesh: gossip received from <peer_id>
-DEBUG mesh: admitted peer <peer_id>
-```
-
-Absence of JSON-related log lines for streams 0x01/0x03/0x05/0x06/0x07 confirms the protobuf path is active.
+After two serving nodes connect, check that each sees the other and that an
+advertised model reaches the peer. Logs can help diagnose failed admission or
+decoding. To verify framing, compare the exchanged messages with the
+[wire protocol](message_protocol.md). A quiet log alone cannot prove which
+encoding the peers used.
 
 ### Verifying Skippy peer artifact transfer
 
@@ -989,58 +852,18 @@ cached and a worker does not:
 
 ### 13. Mixed-version owner-control coexistence
 
-Owner-control QA needs to prove three things at the same time:
+Use separate test profiles, node identities and ports. Record the versions
+of both binaries. First run the released binary as the host and the current
+one as the joiner, then reverse their roles. In each direction, check
+`/api/status`, list the host's model through `/v1/models` on the joiner and
+send a chat request through it. Test public discovery separately if needed.
 
-1. Public-mesh join and routed inference still work across released/current binaries.
-2. Explicit endpoint bootstrap and `mesh-llm-control/2` work for current nodes while released peers continue to coexist on the public mesh plane for join, gossip, routing, and inference. Config and inventory mutation stay on owner-control only.
-3. A current same-owner requester can run the public `runtime scan-refresh`
-   command against exactly one current remote target and receive the sorted,
-   metadata-bearing result. Released targets are not expected to return the new
-   private response field.
-
-Use the dedicated harness for the full mixed-version pass:
-
-```bash
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary /absolute/path/to/released/mesh-llm \
-  --current-binary /absolute/path/to/current/mesh-llm \
-  --evidence-dir /absolute/path/to/evidence
-```
-
-For a loopback-only smoke on one machine:
-
-```bash
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary /absolute/path/to/released/mesh-llm \
-  --current-binary /absolute/path/to/current/mesh-llm \
-  --evidence-dir /absolute/path/to/evidence \
-  --local-only
-```
-
-For the owner-control bootstrap lane only:
-
-```bash
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary /absolute/path/to/released/mesh-llm \
-  --current-binary /absolute/path/to/current/mesh-llm \
-  --evidence-dir /absolute/path/to/evidence \
-  --local-only \
-  --config-only
-```
-
-The harness writes a timestamped run directory containing logs, status payloads, owner-control bootstrap evidence, owner-control get-config and scan-refresh evidence, and a markdown/json summary.
-It also writes `manifest.json`, `commands.jsonl`, `results.jsonl`, `versions/*.txt`, and grouped `status/`, `models/`, `chat/`, and `control/` payloads so a reviewer can audit which binaries, commands, and local endpoints produced the evidence.
-Use `--print-plan` when CI or review automation needs to validate the planned checks without starting mesh processes or writing evidence; planned check names match the `name` values emitted to `results.jsonl`.
-
-Expected checks:
-
-- Public mode: both binaries must bring up `/api/status`, list at least one model from `/v1/models`, and complete a routed chat request against the public mesh.
-- Loopback mode: the harness runs both mixed-version directions (`current -> released` and `released -> current`) on a private local mesh, waits for peers to appear on both nodes, then runs `mesh-llm runtime bootstrap --json` plus `mesh-llm runtime get-config --json` against the current-version node's explicit endpoint. When two current same-owner nodes are available, it also records `runtime scan-refresh --json` against the explicitly bootstrapped remote target.
-- Config-only mode: the harness skips public probes, runs the same loopback coexistence checks, then executes the compatibility tests that prove new clients require explicit endpoints, use `mesh-llm-control/2`, reject legacy frames on the owner-control ALPN, and accept a legacy snapshot-only refresh response without claiming rich inventory support.
-- The current-version bootstrap payload must keep `requires_explicit_remote_endpoint=true` and expose an endpoint token when owner-control is enabled.
-- If the bootstrap payload reports `enabled=false`, the harness records a `PREREQ` result showing that a signed same-owner keystore is required before runtime owner-control requests can be proven on that machine.
-
-Manual spot checks if the harness fails:
+For owner control, use two current nodes signed by the same owner. Confirm
+that the target's bootstrap output reports `enabled=true` and
+`requires_explicit_remote_endpoint=true`. If owner control is disabled,
+configure a signed owner keystore before testing remote operations. Run
+bootstrap on the target, then use its endpoint on the requester. Replace
+`<control-endpoint>` below and adjust the local console ports as needed.
 
 ```bash
 # POST and DELETE here need the token that the node writes when it starts.
@@ -1105,253 +928,83 @@ Failure interpretation:
 - `revision_conflict`: the apply CAS revision is stale; re-read before retrying.
 - `legacy_json_unsupported`: a legacy mesh-plane frame was sent to the owner-control ALPN.
 
-Config-only result interpretation:
-
-- `config-missing-endpoint-required`: executable proof that config bootstrap without an explicit owner-control endpoint is rejected when cargo-backed protocol tests run.
-- `config-new-client-owner-control`: executable proof that new clients prefer `mesh-llm-control/2` when cargo-backed protocol tests run.
-- `config-control-rejects-legacy-frames`: executable proof that owner-control does not silently accept legacy frames on the wrong ALPN when cargo-backed protocol tests run.
-- `config-current-scan-refresh`: a same-owner current requester used an
-  explicit current target endpoint and received a sorted private inventory
-  response.
-- `config-current-scan-refresh-wrong-owner`: a requester with a different owner was
-  rejected without changing target inventory state.
-- `config-owner-control-client-hardening`: the new client accepted a frozen
-  snapshot-only response and passed its timeout, framing, and request lifecycle
-  tests; public released/current coexistence is recorded independently.
-- `PREREQ config-cargo-tests`: cargo-backed protocol tests were skipped or cargo was unavailable.
-- `PREREQ config-runtime-bootstrap`: runtime owner-control requests could not be proven because the local node did not expose a signed owner-control endpoint.
-
-Reserved-ID note: mesh-plane stream IDs 0x0b and 0x0c are kept reserved, but current nodes should not advertise or rely on legacy config subscribe/push behavior there.
+Check that a client can still read a legacy snapshot-only refresh response.
+Record missing inventory metadata as unsupported by that peer. Mesh-plane
+stream IDs `0x0b` and `0x0c` remain reserved.
 
 ## Daemon lifecycle certification
 
-The daemon lifecycle harness certifies the runtime model lifecycle rollout:
-zero-model serve, all modes, best-effort/fail-fast, runtime load/unload/ensure/drain,
-activity overrides/admission, and privacy — without downloading models or publishing a mesh.
-
-### Running the harness
+Start with the host's lifecycle tests. Run the following command from the
+repository root.
 
 ```bash
-# Local daemon lifecycle certification
-scripts/qa-runtime-daemon-lifecycle.sh \
-  --current-binary ./target/debug/mesh-llm \
-  --evidence-dir .sisyphus/evidence/task-15-local
+cargo test --locked -p mesh-llm-host-runtime --lib --no-default-features --features dynamic-native-runtime model_lifecycle
 ```
 
-The harness uses temporary homes (`$TMP_ROOT/mesh-runtime-daemon-lifecycle.*`) and ports (base `19740+`) with scoped cleanup. Each test scenario isolates a fresh `$HOME` via `MESH_LLM_EPHEMERAL_KEY=1` so multiple nodes coexist on one machine.
+For live checks, use an isolated test profile, free ports and a small local
+model. See [local runtime control](../USAGE.md#local-runtime-control) for
+the commands and [runtime lifecycle](https://meshllm.cloud/docs/configuration/runtime-lifecycle/)
+for the settings.
 
-### Planned checks
-
-Each check produces a PASS/FAIL/PREREQ record in `results.jsonl`:
-
-| Check | Description |
-|---|---|
-| `prereq.current-binary` | Binary is executable and reports a version string |
-| `prereq.owner-identity` | Temporary owner keystore can be created for authenticated lifecycle checks |
-| `zero_model_serve_ready` | Start the daemon with `--headless` and explicit API, console, and bind ports but no model; verify management API alive, `/v1/models` returns success (empty list acceptable), and the process stays alive |
-| `runtime_mode_serve` | Default serve mode starts and responds on management API within timeout |
-| `runtime_mode_on_demand` | On-demand mode starts idle without a model; if unsupported, records PREREQ |
-| `best_effort_startup` | Start with nonexistent model under explicit best-effort policy — daemon stays alive rather than crashing |
-| `fail_fast_startup` | Start with nonexistent model under explicit fail-fast policy — process exits promptly |
-| `runtime_load_model` | Authenticated owner-control `POST /api/runtime/control/load-model` returns an accepted intent |
-| `runtime_unload_model` | Authenticated owner-control `POST /api/runtime/control/unload-model` returns an accepted intent |
-| `runtime_ensure_model` | Authenticated owner-control `POST /api/runtime/control/ensure-model` returns an accepted intent |
-| `runtime_drain_model` | Authenticated owner-control `POST /api/runtime/control/drain-model` returns an accepted intent |
-| `activity_override` | `PUT /api/runtime/activity/override` with bare JSON string `"active"`, then `DELETE`, round-trips successfully |
-| `privacy_no_raw_data` | Assert `/api/runtime/activity` exposes exactly `effective_state`, `override_mode`, and `detector_category`, each limited to its documented coarse enum |
-| `clean_process_teardown` | After stopping, verify no leaked mesh-llm processes via tracked instance metadata or fallback pkill |
-
-The lifecycle POST checks first read `/api/runtime/control-bootstrap`, then send
-`Content-Type: application/json` requests to `/api/runtime/control/{load,unload,ensure,drain}-model`
-with body `{"endpoint":"<control-endpoint>","model":"qa.invalid/model@main:missing.gguf"}`.
-The harness expects HTTP 200, `accepted=true`, the same `model`, no `instance_id`,
-and `accepted_state` of `present`, `absent`, `present`, and `draining`, respectively.
-
-### Print plan (side-effect-free)
-
-```bash
-scripts/qa-runtime-daemon-lifecycle.sh \
-  --current-binary ./target/debug/mesh-llm \
-  --print-plan
-```
-
-Produces compact JSON without starting any processes:
-
-```json
-{
-  "base_port": 19740,
-  "checks": ["prereq.current-binary", "zero_model_serve_ready", ...],
-  "current_binary": "./target/debug/mesh-llm",
-  "evidence_dir": ".sisyphus/evidence",
-  "max_wait_seconds": 60,
-  "script": "qa-runtime-daemon-lifecycle.sh"
-}
-```
-
-### Evidence directory structure
-
-Each run creates a timestamped directory:
-
-```text
-.sisyphus/evidence/runtime-daemon-lifecycle-20260724T123456Z-1234/
-  manifest.json      Run inputs and mode flags
-  commands.jsonl     Commands executed by the harness and their logs
-  results.jsonl      Machine-readable PASS/FAIL/PREREQ records
-  summary.md         Human-readable final summary
-  summary.json       Machine-readable final summary (overall: pass|fail|prereq)
-  versions/current.txt   Captured binary version string
-  logs/*.log           Per-test process output
-  status/*.json        Collected /api/status payloads
-  control/*.json       Lifecycle command responses
-```
-
-### Prerequisites and failure modes
-
-`PREREQ` is never reported as PASS. Checks that reach execution record missing
-runtime prerequisites as `PREREQ`. An invalid `--current-binary` is rejected
-earlier as a usage error (exit 2), before an evidence directory is created:
-
-```bash
-# Missing binary — exits 2 with an executable-path usage error and no evidence files
-scripts/qa-runtime-daemon-lifecycle.sh \
-  --current-binary /nonexistent/path/mesh-llm \
-  --evidence-dir .sisyphus/evidence/prereq-test
-test "$?" -eq 2
-```
-
-After any run, `pgrep -f 'mesh-runtime-daemon-lifecycle'` must find no leaked processes. The cleanup trap kills all harness-owned process trees and verifies zero survivors.
+| Exercise | What to verify |
+| --- | --- |
+| Start `mesh-llm serve --headless` without startup models | The management API stays up and `GET /v1/models` can return an empty list. |
+| Set `lifecycle.load = "on_demand"` for a model | The first request loads it. With an idle timeout configured, it can unload again. |
+| Try an unavailable model | Compare `best_effort` and `fail_fast`. Record whether the process stays up and the startup error it reports. |
+| Load and unload a local model | Check the local model list and send a request after loading. The node should remain running after unload. |
+| Set and clear an activity override | Check `GET /api/runtime/activity` before and after. Confirm only coarse activity state is exposed. |
+| Stop the test node | Check the child process and its listeners have exited. |
 
 ## Mixed-version lifecycle certification
 
-The mixed-version harness is extended to probe owner lifecycle commands
-(`load-model`, `unload-model`, `ensure-model`, `drain-model`) and typed
-unsupported behavior for new commands on released hosts, while preserving
-all existing scan-refresh/public mesh checks.
+Use the [owner-control commands](../USAGE.md#operator-commands) with the
+target's explicit bootstrap endpoint. Exercise `load-model`, `ensure-model`,
+`drain-model` and `unload-model` on a current target. Check both acceptance
+and the eventual runtime state. Acknowledging an intent does not prove that a
+model has loaded.
 
-### Running the harness
-
-```bash
-# Mixed-version with lifecycle commands (local-only)
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary ./target/qa/released/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --local-only \
-  --evidence-dir .sisyphus/evidence/task-15-mixed-local
-
-# Public mesh certification (preserves existing probes)
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary ./target/qa/released/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --require-public \
-  --evidence-dir .sisyphus/evidence/task-15-mixed-public
-
-# Inspect planned checks (side-effect-free)
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary ./target/qa/released/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --local-only \
---print-plan | jq -sr '
-  if length != 1 then error("expected exactly one plan") else .[0] end
-  | if type == "object" and (.checks | type) == "array"
-     and all(.checks[]; type == "string")
-  then .checks[] | select(contains("lifecycle"))
-  else error("plan requires checks array of strings") end'
-```
-
-### New lifecycle probes (local mode only)
-
-When `--local-only` is set, the harness adds five new checks after existing
-owner-control bootstrap and scan-refresh tests:
-
-| Check | Description | Expected result |
-|---|---|---|
-| `lifecycle-load-model` | Probe current-host owner lifecycle load command | PASS only when the authenticated command returns HTTP 200 with `accepted=true` |
-| `lifecycle-unload-model` | Probe current-host owner lifecycle unload command | PASS only when the authenticated command returns HTTP 200 with `accepted=true` |
-| `lifecycle-ensure-model` | Probe current-host owner lifecycle ensure command | PASS only when the authenticated command returns HTTP 200 with `accepted=true` |
-| `lifecycle-drain-model` | Probe current-host owner lifecycle drain command | PASS only when the authenticated command returns HTTP 200 with `accepted=true` |
-| `lifecycle-legacy-unsupported` | Send a lifecycle command through the current controller to the released target | PASS only for a structured response that explicitly reports unsupported/unknown command; a generic 404 is a failure |
-
-`run_local_direction` and the `config-current-controller` setup assign the
-available console ports to `CURRENT_HOST_CONSOLE` and `RELEASED_HOST_CONSOLE`;
-the lifecycle probes do not scan ports. When `CURRENT_HOST_CONSOLE` is empty,
-all five checks record `PREREQ`. When only `RELEASED_HOST_CONSOLE` is empty, the
-four current-host lifecycle command probes still run and only
-`lifecycle-legacy-unsupported` records `PREREQ`.
-
-### Existing behavior preserved
-
-`--require-public` continues to produce PASS for existing public mesh probes (status, models, chat) without lifecycle command extensions — the `--local-only` flag gates the new probes so they do not affect public-mesh certification runs.
-
-### Expected outcomes
-
-The local-only run produces PASS for owner-control/scan compatibility and typed unsupported for new lifecycle commands on released hosts. The `--require-public` run produces PASS for existing public mesh probes. Both mixed-version `summary.json` files must contain zero FAIL records when prerequisites are satisfied (PREREQ is acceptable for optional checks).
-
-### Failure mode: missing required binary
-
-A nonexistent required binary fails native path canonicalization before the
-harness prepares its evidence directory or starts a child. It exits nonzero
-with a filesystem error; this invocation produces no `summary.json` and does
-not report `PREREQ` rows. Use a fresh temporary evidence root to avoid confusing
-an earlier run's summary with this failure:
-
-```bash
-evidence_dir="$(mktemp -d "${TMPDIR:-/tmp}/mesh-missing-binary.XXXXXX")"
-if scripts/qa-control-plane-mixed-version.sh \
-  --released-binary /nonexistent/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --local-only \
-  --evidence-dir "$evidence_dir"; then
-  echo "Expected the nonexistent binary to fail" >&2
-  exit 1
-fi
-# An empty directory can be removed: no evidence or summary was published.
-rmdir "$evidence_dir"
-```
-
-For a run that reaches execution and writes a summary, inspect the actual
-`PASS`, `FAIL`, and `PREREQ` result counts separately. This example selects the
-local evidence root from the earlier invocation and rejects multiple matched
-runs; select one run's `summary.json` path if that root contains older evidence.
-
-```bash
-jq -sr '
-  if length != 1 then error("expected exactly one summary") else .[0] end
-  | if type == "object" and (.overall | type) == "string"
-       and (.overall == "pass" or .overall == "fail")
-       and (.results | type) == "array"
-       and all(.results[]; type == "object" and
-         (.status == "PASS" or .status == "FAIL" or .status == "PREREQ"))
-    then . as $summary
-      | reduce .results[] as $row
-          ({PASS: 0, FAIL: 0, PREREQ: 0}; .[$row.status] += 1)
-      | "overall=\($summary.overall), counts=\(tojson)"
-    else error("summary requires overall and typed PASS/FAIL/PREREQ results") end
-' .sisyphus/evidence/task-15-mixed-local/control-plane-mixed-version-*/summary.json
-
-
-# No leaked processes after an executed run
-pgrep -f 'mesh-control-plane-mixed-version|task-15-' || echo "no leaks"
-```
+Repeat against a released target. Check which commands its version supports.
+For older targets missing a command, distinguish a structured unsupported
+response from a missing HTTP route or a failed connection. Record the
+versions and outcome separately from the routed chat check.
 
 ## Single-machine testing with ephemeral keys
 
-Set `MESH_LLM_EPHEMERAL_KEY=1` to give a second process a unique identity on the same machine.
-Without this, both processes share `~/.mesh-llm/key` and appear as the same node.
+For manual tests, `MESH_LLM_EPHEMERAL_KEY=1` gives a serving process a separate
+identity. Give each process its own API, console and QUIC ports. The automated
+tests below use independent temporary homes and keep each node's test key
+across restarts.
 
 ### 14. Forced split on one machine
 
-```bash
-# Terminal 1: host with --split
-mesh-llm serve --model Qwen2.5-3B --port 9337 --console 3131 --split
+On Linux, the [two-node smoke](../../../scripts/ci-two-node-split-smoke.py)
+runs a coordinator and worker with a pinned layer package. It checks for two
+distinct stage owners and a successful chat response. Run from the repository
+root with the test ports free. Both nodes share the download cache.
 
-# Terminal 2: worker with ephemeral key
-MESH_LLM_EPHEMERAL_KEY=1 mesh-llm serve --model Qwen2.5-3B --join <TOKEN> --port 9338 --console 3145 --split --max-vram 1
+```bash
+just build backend=cpu
+export MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR="$PWD/target/debug/native-runtimes"
+SPLIT_MODEL=meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers@0d6f65863c57efa6fdd59d827eedd4f50e22cb27
+python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" \
+  --device CPU --hf-home "$PWD/target/split-hf"
 ```
 
-- Host starts solo, then re-elects with split when worker joins
-- Worker receives a stage assignment and proxies API requests to the host
-- The worker's stage fits its 1 GB cap, including KV and runtime overhead
-- Kill worker → host detects via heartbeat (~60s), reverts to solo mode
+#### Split startup + worker-loss recovery certification
+
+In the same shell, run the [stage-loss smoke](../../../scripts/ci-split-stage-loss-smoke.py)
+with the recovery deadline used in [CI](../../../.github/workflows/ci.yml).
+
+```bash
+python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" \
+  --device CPU --hf-home "$PWD/target/split-hf" --recover-within 50
+```
+
+The script stops a worker during streaming. It checks that the partial answer
+is never reported as complete, the coordinator can answer again locally, and
+a new request succeeds across both nodes after the worker returns. This
+checks CPU behavior on one machine. Qualify GPU backends and physical networks
+separately.
 
 #### Comparing split placements
 
@@ -1371,80 +1024,26 @@ MESH_LLM_EPHEMERAL_KEY=1 mesh-llm serve --model Qwen2.5-3B --join <TOKEN> --port
    under `--strategy throughput` and measure aggregate output per wall second.
 4. Remove the measurement from an unused worker, then from the coordinator.
    Check that the first run keeps the measured cut at the same workload and
-   network target, and the second reports a capacity fallback. Repeat with a
-   restrictive `--max-vram` and an explicit cut. Check the override log. Report
+   network target, and the second reports a capacity fallback. Match
+   `missing_speed_nodes` to the short IDs of the selected owners without
+   rates in `stages`. Check that the spare is absent. Repeat with a restrictive
+   `--max-vram` and an explicit cut. Check the override log. Report
    variance, failures and actual selected cuts. Multiple processes sharing
    one GPU only test integration and cannot validate heterogeneous scaling.
-
-#### Split startup + worker-loss recovery certification
-
-For large-model/manual release QA, use the opt-in certification harness after
-building a binary and preparing a model or layer-package ref:
-
-```bash
-scripts/certify-split-startup-recovery.sh \
-  target/release/mesh-llm \
-  /absolute/path/to/model.gguf
-```
-
-The harness starts one seed and two workers with isolated homes, ephemeral mesh
-keys, private join-token bootstrapping, fixed local ports, and per-process
-runtime roots. It then proves:
-
-- a multi-node split topology becomes routable via `/api/runtime/stages` and
-  `/v1/models`;
-- an active downstream worker is terminated;
-- the coordinator reaches the requested recovery outcome without using the
-  killed worker.
-
-By default the expected outcome is replacement:
-
-```bash
-MESH_SPLIT_CERT_EXPECT=replacement \
-scripts/certify-split-startup-recovery.sh target/release/mesh-llm /models/qwen.gguf
-```
-
-Supported expectations are:
-
-- `replacement` — a new ready split topology appears without the killed node;
-- `withdraw` — the split route is explicitly withdrawn after the worker loss;
-- `local-fallback` — serving remains available through a single local route;
-- `any` — accept the first stable explicit recovery state for exploratory QA.
-
-Useful knobs:
-
-```bash
-MESH_SPLIT_CERT_WORKERS=2
-MESH_SPLIT_CERT_SEED_MAX_VRAM=10
-MESH_SPLIT_CERT_WORKER_MAX_VRAM=9,10
-MESH_SPLIT_CERT_CTX_SIZE=2048
-MESH_SPLIT_CERT_DISCOVERY_MODE=mdns
-MESH_SPLIT_CERT_RUN_INFERENCE=1
-MESH_SPLIT_CERT_KEEP_LOGS=1
-MESH_SPLIT_CERT_WORK_DIR=target/split-recovery-cert/manual
-MESH_SPLIT_CERT_PROCESS_ROOT=/tmp/mesh-split-cert-manual
-```
-
-Expected output includes machine-readable `PASS`/`FAIL` lines and a
-`result.jsonl` evidence file in the work directory. The per-process homes and
-runtime roots default to a short temp directory to avoid Unix socket path length
-limits on macOS. The script never publishes a mesh and does not run by default
-in CI.
 
 ### 15. Passive client on one machine
 
 ```bash
-# Terminal 1: host
-mesh-llm serve --model Qwen2.5-3B --port 9337
+# Terminal 1
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M --port 9337 --console 3131
 
-# Terminal 2: client (the client surface uses an ephemeral key automatically)
-mesh-llm client --join <TOKEN> --port 9338
+# Terminal 2, after saving the host's invite in invite.txt
+mesh-llm client --join-file invite.txt --port 9338 --console 3132
 ```
 
-- Client connects without gossip (no peer list entry on host)
-- `/v1/models` returns models from routing table
-- Inference routes through QUIC tunnel to host
-- Host does NOT see client in its peer list (zero per-client state)
+List models at `http://localhost:9338/v1/models` and send a chat request
+through the client on port 9338. Verify that the host answers and the
+client does not load the model locally.
 
 ### 16. Release host/runtime/product boundary
 
@@ -1486,34 +1085,27 @@ The opt-in [live hot-loading test](../../crates/mesh-llm/tests/native_hot_load_l
 starts the shipped Mesh binary with isolated user/runtime directories and temporary
 loopback ports. It requires a real local causal GGUF and a compatible packaged
 native runtime; it does not mock model loading or use an external model server.
-It reuses `smollm2-q8-inference` from the shared
-[product smoke manifest](../../../ci/model-artifacts/manifests/product-smoke.json),
-also used by product, scripted-binary and SDK smoke tests: SmolLM2-135M-Instruct
-Q8_0 (about 138 MiB). The registry owns the pinned revision, filename and digest.
-
-Build or download a runtime bundle from the Skippy repository, then run from
-the repository root. The `cargo xtool models resolve` step and the
-`ci/model-artifacts` manifest below were removed from this repository; place
-the fixture GGUF yourself or set `MESH_LLM_HOT_LOAD_TEST_GGUF`.
-
-Restore that shared fixture into the usual `$HOME/.models` cache and verify it
-against the manifest before execution:
+It expects the 144,811,072-byte SmolLM2-135M-Instruct Q8_0 fixture pinned
+in [CI](../../../.github/workflows/ci.yml). From the repository root on Linux,
+download it to the build directory and check the digest before running the test.
 
 ```bash
-cargo xtool models resolve ci/model-artifacts/manifests/product-smoke.json \
-  --cadence pull-request --artifact-id smollm2-q8-inference \
-  --require-single-file --verify-root "$HOME/.models"
-
+just build backend=cpu
+export MESH_LLM_HOT_LOAD_TEST_GGUF="$PWD/target/SmolLM2-135M-Instruct-Q8_0.gguf"
+curl -fL https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/resolve/9e6855bc4be717fca1ef21360a1db4b29d5c559a/SmolLM2-135M-Instruct-Q8_0.gguf \
+  -o "$MESH_LLM_HOT_LOAD_TEST_GGUF"
+printf '%s  %s\n' c4a3dd037301b6ecea31d6da37f5cd793ead920dd5ddfe6d589294628d6ce66a \
+  "$MESH_LLM_HOT_LOAD_TEST_GGUF" | sha256sum --check - &&
 MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR="$PWD/target/debug/native-runtimes" \
-cargo test -p mesh-llm --test native_hot_load_live -- --ignored --nocapture
+  cargo test --locked -p mesh-llm --test native_hot_load_live -- --ignored --nocapture
 ```
 
-The test defaults to the manifest's filename under `$HOME/.models`. Set
-`MESH_LLM_HOT_LOAD_TEST_GGUF` to an absolute path if the same restored fixture
-lives elsewhere; the test rejects a file whose size differs from the shared
-fixture and checks its GGUF header. The restore/verification step owns digest
-validation. The test selects
-CPU execution, disables relays, and uses strict local model resolution with
+If the fixture is already available, set `MESH_LLM_HOT_LOAD_TEST_GGUF` to
+its absolute path and skip the download. The default location is
+`$HOME/.models/SmolLM2-135M-Instruct-Q8_0.gguf`. The test checks the size
+and GGUF header. The checksum command above verifies the contents.
+
+The test selects CPU execution, disables relays, and uses strict local model resolution with
 prefetch disabled. It verifies an initially empty runtime, token generation on
 the first HTTP request, idle removal of the native instance, closure of its
 backend port, preservation of the disk weights, and generation through a new
@@ -1528,21 +1120,14 @@ or failure. Child logs are included in startup, state and generation failures.
 
 ## Deploy to remote node
 
-```bash
-just bundle
-# scp, then on remote:
-codesign -s - ~/mesh-bundle/mesh-llm
-xattr -cr ~/mesh-bundle/mesh-llm
-```
-
-Must codesign + xattr after every scp or macOS kills the binary (exit 137).
+On macOS or Linux, `just bundle` prepares a portable host and runtime for
+the build platform. Follow the deployment guide for the target machine
+([macOS](../../../.agents/skills/deploy-macos/SKILL.md),
+[Linux GPU](../../../.agents/skills/deploy-linux-gpu/SKILL.md) or
+[Windows](../../../.agents/skills/deploy-windows/SKILL.md)).
 
 ## Cleanup
 
-```bash
-mesh-llm stop || pkill -f mesh-llm
-```
-
-Prefer `mesh-llm stop` for tracked local instances. If the runtime is wedged,
-kill any remaining mesh-llm process and then verify no stale process is still
-bound to the test ports.
+Stop each foreground node with Ctrl+C and check that its test ports are free.
+Use `mesh-llm stop` only when you intend to stop all tracked instances in the
+selected runtime root.

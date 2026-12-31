@@ -424,6 +424,57 @@ fn a_required_unrated_stage_uses_capacity_without_inventing_a_speed() {
 }
 
 #[test]
+fn fallback_log_names_only_selected_nodes_without_a_speed() -> Result<()> {
+    // Isolate the subscriber from other tests changing tracing callsite interest.
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::fallback_log_names_only_selected_nodes_without_a_speed"
+        ),
+        "RUST_LOG",
+        "info",
+    ) {
+        return Ok(());
+    }
+    let log = tempfile::NamedTempFile::new()?;
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .without_time()
+        .with_ansi(false)
+        .with_writer(std::sync::Mutex::new(log.reopen()?))
+        .finish();
+    let rated = Some(100 * GB);
+    tracing::subscriber::with_default(subscriber, || {
+        for (first, second) in [(rated, None), (Some(0), None), (rated, rated)] {
+            let peers = [
+                participant(1, 4 * GB).with_decode_speed(first),
+                participant(2, 3_800_000_000).with_decode_speed(second),
+                participant(3, 0),
+            ];
+            launch(&peers, SplitPlacementPolicy::default());
+        }
+    });
+    let output = std::fs::read_to_string(log.path())?;
+    let plans: Vec<_> = output
+        .lines()
+        .filter(|line| line.contains("planned resource-aware split runtime topology"))
+        .collect();
+    assert_eq!(plans.len(), 3, "{output}");
+    let first = make_id(1).fmt_short().to_string();
+    let second = make_id(2).fmt_short().to_string();
+    for (line, ids) in [(plans[0], vec![&second]), (plans[1], vec![&first, &second])] {
+        assert!(line.contains("missing_or_stale_candidate_speed"), "{line}");
+        assert!(
+            line.contains(&format!("missing_speed_nodes={ids:?}")),
+            "{line}"
+        );
+    }
+    assert!(!plans[2].contains("placement_fallback"));
+    assert!(!plans[2].contains("missing_speed_nodes"));
+    Ok(())
+}
+
+#[test]
 fn two_measured_workers_cannot_replace_an_unrated_coordinator() {
     let peers = [
         participant(1, 9 * GB),

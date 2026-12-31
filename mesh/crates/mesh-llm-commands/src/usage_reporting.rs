@@ -798,7 +798,6 @@ mod tests {
             arch: "x86_64".to_owned(),
             target_triple: None,
             glibc_version: None,
-            cpu_features: None,
             available_flavors: [
                 NativeRuntimeBackendKind::Cpu,
                 NativeRuntimeBackendKind::Rocm,
@@ -819,6 +818,7 @@ mod tests {
             cuda: None,
             rocm: None,
             vulkan: None,
+            cpu_features: None,
         };
         let hardware = serving_hardware(&survey, &profile.available_flavors);
         let properties = skippy_host_profile(&profile, &survey, &hardware);

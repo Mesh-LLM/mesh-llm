@@ -1056,7 +1056,7 @@ In this model:
 
 - `mcp` contains both local MCP contributions and attached external MCP servers
 - `http` contains local HTTP contributions
-- `inference` contains both attached external inference endpoints and plugin-hosted inference providers
+- `inference` contains both attached external inference endpoints and plugin-hosted inference providers. A plugin's OpenAI chat models appear in the native SDK catalog. The provider admits local and peer QUIC calls before posting to the plugin's HTTP endpoint. Its regular health probe supplies SDK lane and context observations.
 - `provides` declares stable capability contracts that core product routes can depend on
 - `mesh` declares which mesh channels the plugin is allowed to receive and send
 - `events` declares which mesh events the host may deliver to the plugin

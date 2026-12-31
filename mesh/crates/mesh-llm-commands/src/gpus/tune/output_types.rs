@@ -27,7 +27,7 @@ pub(crate) enum TuneRenderedSettingStatus {
     Error,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct TuneRenderedSetting {
     pub field: TuneField,
     pub support: TuneFieldSupport,
@@ -46,14 +46,14 @@ pub(crate) struct TuneRenderedSetting {
     pub applied_write: bool,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct TuneLaunchSetting {
     pub config_path: String,
     pub field: TuneField,
     pub value: TuneRecommendedValue,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct TuneLaunchPreview {
     pub argv: Vec<String>,
     pub shell: String,
@@ -65,7 +65,7 @@ pub(crate) struct TuneLaunchPreview {
     pub unsupported: Vec<TuneRenderedSetting>,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct TuneTargetReport {
     pub target: TuneTarget,
     pub status: TuneTargetStatus,
@@ -102,7 +102,7 @@ pub(crate) struct TuneBenchmarkCandidate {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case", tag = "type")]
-pub(crate) enum TuneBenchmarkSpeculativeCandidate {
+pub enum TuneBenchmarkSpeculativeCandidate {
     Disabled,
     Mtp {
         #[serde(default, skip_serializing_if = "Option::is_none")]

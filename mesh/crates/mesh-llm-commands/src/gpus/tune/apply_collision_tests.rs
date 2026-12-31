@@ -74,6 +74,7 @@ fn gpu_tune_apply_aborts_on_duplicate_config_collision_without_partial_write() {
     let store = ConfigStore::open(&config_path);
     let result = apply_prepared_tune_plans(
         &store,
+        &config,
         &[
             PreparedTunePlan::new(colliding_target, collision_plan),
             PreparedTunePlan::new(append_target, append_plan),

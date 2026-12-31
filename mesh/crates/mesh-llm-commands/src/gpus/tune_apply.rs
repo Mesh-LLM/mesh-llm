@@ -1,10 +1,16 @@
 use super::tune::{
-    TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneFieldStatus, TuneFlashAttentionValue,
-    TuneGpuLayersValue, TuneKvCacheType, TunePlan,
+    TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneField, TuneFieldStatus,
+    TuneFlashAttentionValue, TuneGpuLayersValue, TuneKvCacheType, TuneModelVersion, TunePlan,
+    apply_speculative_overrides, base_config_parallel, effective_tuning_profile,
+    existing_cache_type_k, existing_cache_type_v, matched_model_entry, placement_constraints,
+    preserved_value, recommended_u32, tune_model_version,
 };
-use super::tune_resolver::{LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection};
+use super::tune_hardware::device_request::effective_tune_hardware;
+use super::tune_resolver::{
+    LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection, resolve_explicit_tune_targets,
+};
 use anyhow::{Context, Result, anyhow, bail};
-use mesh_llm_config::ConfigStore;
+use mesh_llm_config::{ConfigStore, MeshConfig, ModelConfigEntry, parse_config_toml};
 use std::collections::BTreeMap;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
@@ -12,16 +18,24 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 pub(crate) struct PreparedTunePlan {
     pub(crate) target: ResolvedTuneTarget,
     pub(crate) plan: TunePlan,
+    pub(crate) model_version: Option<TuneModelVersion>,
 }
 
+#[cfg(test)]
 impl PreparedTunePlan {
     pub(crate) fn new(target: ResolvedTuneTarget, plan: TunePlan) -> Self {
-        Self { target, plan }
+        let model_version = tune_model_version(&target.requested_input, &target.resolved_path);
+        Self {
+            target,
+            plan,
+            model_version,
+        }
     }
 }
 
 pub(crate) fn apply_prepared_tune_plans(
     store: &ConfigStore,
+    planned: &MeshConfig,
     prepared: &[PreparedTunePlan],
 ) -> Result<usize> {
     let writable_targets = collect_writable_targets(prepared)?;
@@ -30,6 +44,9 @@ pub(crate) fn apply_prepared_tune_plans(
     }
 
     store.edit_preserving(|doc| {
+        let current = parse_config_toml(&doc.to_string())
+            .context("tune apply aborted. Check the config and rerun tuning to replan")?;
+        validate_tune_targets(planned, &current, &writable_targets)?;
         let models = ensure_models_array(doc)?;
         for prepared in &writable_targets {
             let model_table = resolve_model_table(models, prepared)?;
@@ -39,6 +56,105 @@ pub(crate) fn apply_prepared_tune_plans(
     })?;
 
     Ok(writable_targets.len())
+}
+
+fn validate_tune_targets(
+    planned: &MeshConfig,
+    current: &MeshConfig,
+    targets: &[&PreparedTunePlan],
+) -> Result<()> {
+    let inputs = targets
+        .iter()
+        .map(|p| p.target.requested_input.clone())
+        .collect::<Vec<_>>();
+    let resolved = resolve_explicit_tune_targets(current, &inputs);
+    if resolved.resolved.len() != targets.len() {
+        bail!("tune targets disappeared or became ambiguous. Rerun tuning to replan");
+    }
+
+    for (prepared, now) in targets.iter().zip(resolved.resolved) {
+        let target = &prepared.target;
+        let previous = matched_model_entry(planned, target);
+        let row = matched_model_entry(current, &now);
+        if now.canonical_model_ref != target.canonical_model_ref
+            || now.resolved_path != target.resolved_path
+            || now.config_matches != target.config_matches
+            || prepared.model_version.is_none()
+            || prepared.model_version
+                != tune_model_version(&now.requested_input, &now.resolved_path)
+            || row.map(ModelConfigEntry::derived_profile) != prepared.plan.target.derived_profile
+            || row.map(|r| &r.model) != prepared.plan.target.config_model_ref.as_ref()
+            || previous.map(|r| {
+                (
+                    &r.provider,
+                    &r.variant,
+                    &r.model_fit,
+                    &r.hardware,
+                    &r.speculative,
+                )
+            }) != row.map(|r| {
+                (
+                    &r.provider,
+                    &r.variant,
+                    &r.model_fit,
+                    &r.hardware,
+                    &r.speculative,
+                )
+            })
+            || tuning_inputs_changed(planned, current, prepared)
+        {
+            bail!(
+                "tune target `{}` or its settings changed. Rerun tuning to replan",
+                target.requested_input
+            );
+        }
+    }
+    Ok(())
+}
+
+fn tuning_inputs_changed(
+    planned: &MeshConfig,
+    current: &MeshConfig,
+    prepared: &PreparedTunePlan,
+) -> bool {
+    let inputs = |config: &MeshConfig| {
+        let row = matched_model_entry(config, &prepared.target);
+        let defaults = config.defaults.as_ref();
+        let fields = [
+            TuneField::FlashAttention,
+            TuneField::CtxSize,
+            TuneField::Batch,
+            TuneField::Ubatch,
+            TuneField::GpuLayers,
+            TuneField::FitTargetMib,
+            TuneField::Mmap,
+            TuneField::Mlock,
+            TuneField::CpuMoe,
+            TuneField::NCpuMoe,
+        ];
+        (
+            fields.map(|field| {
+                // Replacement trials use recommended batch sizes before defaults.
+                // ApplyMissing must still notice a newly filled default.
+                if prepared.plan.apply_mode == TuneApplyMode::ReplaceExisting
+                    && matches!(field, TuneField::Batch | TuneField::Ubatch)
+                    && recommended_u32(&prepared.plan, field).is_some()
+                {
+                    None
+                } else {
+                    preserved_value(field, row, defaults)
+                }
+            }),
+            existing_cache_type_k(row, defaults).map(|(value, _)| value),
+            existing_cache_type_v(row, defaults).map(|(value, _)| value),
+            effective_tuning_profile(row, defaults).map(str::to_owned),
+            base_config_parallel(config, prepared),
+            effective_tune_hardware(config, &prepared.target),
+            placement_constraints(prepared.plan.apply_mode, row, defaults),
+            defaults.and_then(|defaults| defaults.speculative.clone()),
+        )
+    };
+    inputs(planned) != inputs(current)
 }
 
 fn collect_writable_targets(prepared: &[PreparedTunePlan]) -> Result<Vec<&PreparedTunePlan>> {
@@ -55,7 +171,7 @@ fn collect_writable_targets(prepared: &[PreparedTunePlan]) -> Result<Vec<&Prepar
                 .collect::<Vec<_>>()
                 .join(", ");
             bail!(
-                "tune apply aborted: requested target `{}` collides with multiple config rows for `{}` ({configured_models})",
+                "tune apply aborted: requested target `{}` collides with multiple config rows for `{}` ({configured_models}). Resolve the ambiguity and rerun tuning to replan",
                 prepared.target.requested_input,
                 prepared.target.canonical_model_ref,
             );
@@ -180,6 +296,9 @@ pub(crate) fn apply_config_edits(table: &mut Table, edits: &[TuneConfigEdit]) ->
             TuneConfigEdit::SetHardwareNCpuMoe(blocks) => {
                 ensure_subtable(table, "hardware")?["n_cpu_moe"] = value(i64::from(*blocks));
             }
+            TuneConfigEdit::SetSpeculative(speculative) => {
+                apply_speculative_overrides(table, speculative)?;
+            }
         }
     }
     Ok(())
@@ -224,11 +343,24 @@ fn ensure_models_array(doc: &mut DocumentMut) -> Result<&mut ArrayOfTables> {
         .ok_or_else(|| anyhow!("config key `models` is not a TOML array of tables"))
 }
 
-fn ensure_subtable<'a>(table: &'a mut Table, key: &str) -> Result<&'a mut Table> {
+/// The table under `key`, which the operator may also have written inline, as
+/// in `speculative = { mode = "auto" }`.
+pub(crate) fn ensure_subtable<'a>(table: &'a mut Table, key: &str) -> Result<&'a mut Item> {
     if !table.contains_key(key) {
         table[key] = Item::Table(Table::new());
     }
-    table[key]
-        .as_table_mut()
-        .ok_or_else(|| anyhow!("config key `models[].{key}` is not a TOML table"))
+    let subtable = &mut table[key];
+    if !subtable.is_table_like() {
+        bail!("config key `models[].{key}` is not a TOML table");
+    }
+    // The space before a closing brace belongs to the last value. Without this
+    // it would stay in front of the comma of the next setting.
+    if let Some((_, last)) = subtable
+        .as_inline_table_mut()
+        .and_then(|settings| settings.iter_mut().last())
+        && last.decor().suffix().and_then(|suffix| suffix.as_str()) == Some(" ")
+    {
+        last.decor_mut().clear();
+    }
+    Ok(subtable)
 }

@@ -185,7 +185,7 @@ fn stage_zero_cpu_pin_keeps_the_multimodal_projector_on_cpu() {
     }
 }
 
-pub(super) fn split_test_peer(
+pub(in crate::runtime) fn split_test_peer(
     seed: u8,
     model_name: &str,
     stage_protocol_generation_supported: bool,

@@ -5,8 +5,10 @@ mod captured_responses;
 mod chat_stream;
 mod common;
 mod completions_stream_digest;
+mod delivered_count;
 mod dispatch;
 mod external_endpoint;
+pub(crate) use external_endpoint::endpoint_url;
 mod json_adaptation;
 mod local_stream;
 #[cfg(feature = "bench-support")]

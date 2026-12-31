@@ -50,9 +50,10 @@ pub const DEFAULT_JOIN_TOKEN_FILE_NAME: &str = "invite.token";
 ///
 /// The trimmed contents are the token and nothing more: invite tokens are
 /// opaque signed values, so a `#` inside one is not a comment and a newline
-/// is not a list separator.
+/// is not a list separator. The encoding is not part of the token either: see
+/// [`decode_token_text`].
 fn read_join_token_file(path: &Path) -> std::result::Result<String, String> {
-    let raw = match std::fs::read_to_string(path) {
+    let raw = match std::fs::read(path) {
         Ok(raw) => raw,
         Err(error) => {
             return Err(format!(
@@ -62,7 +63,14 @@ fn read_join_token_file(path: &Path) -> std::result::Result<String, String> {
             ));
         }
     };
-    let token = raw.trim();
+    let Some(text) = decode_token_text(&raw) else {
+        return Err(format!(
+            "join token file {} is not plain text; write the invite token to that file as UTF-8 \
+             text",
+            path.display()
+        ));
+    };
+    let token = text.trim();
     if token.is_empty() {
         return Err(format!(
             "join token file {} is empty; write the invite token to that file",
@@ -70,6 +78,21 @@ fn read_join_token_file(path: &Path) -> std::result::Result<String, String> {
         ));
     }
     Ok(token.to_owned())
+}
+
+/// The text of a token file: UTF-8, or what Windows PowerShell 5.1 writes.
+/// There, `>` and `Out-File` write UTF-16, and `-Encoding utf8` puts a byte
+/// order mark first, which `str::trim` keeps.
+pub(crate) fn decode_token_text(bytes: &[u8]) -> Option<String> {
+    if let Some(utf16) = bytes.strip_prefix(b"\xFF\xFE") {
+        let (units, []) = utf16.as_chunks::<2>() else {
+            return None;
+        };
+        let units: Vec<u16> = units.iter().copied().map(u16::from_le_bytes).collect();
+        return String::from_utf16(&units).ok();
+    }
+    let utf8 = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    std::str::from_utf8(utf8).ok().map(str::to_owned)
 }
 
 fn push_unique(tokens: &mut Vec<String>, token: &str) {
@@ -284,6 +307,44 @@ mod tests {
             read_join_token_file(&path).expect("token should read"),
             "signed-token"
         );
+    }
+
+    #[test]
+    fn read_join_token_file_reads_what_windows_powershell_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("invite.token");
+        let line = "signed-token\r\n";
+        let utf16 = line.encode_utf16().flat_map(u16::to_le_bytes);
+        // `>` and `Out-File`, then `Set-Content -Encoding utf8`.
+        for contents in [
+            b"\xFF\xFE"
+                .iter()
+                .copied()
+                .chain(utf16)
+                .collect::<Vec<u8>>(),
+            [b"\xEF\xBB\xBF", line.as_bytes()].concat(),
+        ] {
+            std::fs::write(&path, &contents).unwrap();
+
+            assert_eq!(
+                read_join_token_file(&path).as_deref(),
+                Ok("signed-token"),
+                "{contents:x?}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_join_token_file_rejects_files_that_are_not_text() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("invite.token");
+        for contents in [&b"\xFF\xFEa"[..], b"\xFF\xFE\x00\xD8", b"token\xFF"] {
+            std::fs::write(&path, contents).unwrap();
+
+            let error = read_join_token_file(&path).expect_err("not a token");
+            assert!(error.contains("is not plain text"), "{error}");
+            assert!(error.contains(&path.display().to_string()), "{error}");
+        }
     }
 
     #[test]

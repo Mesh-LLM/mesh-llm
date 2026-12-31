@@ -69,7 +69,7 @@ pub(crate) const PRODUCER_WRITE_METHODS: [ProducerWriteMethod; 14] = [
         field: FieldId::Plugins,
     },
     ProducerWriteMethod {
-        method: "publish_plugin_endpoint",
+        method: "replace_plugin_endpoints",
         field: FieldId::Plugins,
     },
     ProducerWriteMethod {

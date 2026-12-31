@@ -102,7 +102,7 @@ pub struct BenchmarkTuneCommand {
     #[arg(long, requires = "apply")]
     pub replace_existing: bool,
     /// Print launch-argument output instead of applying or reporting recommended fields.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "apply")]
     pub launch_args: bool,
     /// Treat candidates within this percent of the raw best tok/s as throughput-equivalent.
     #[arg(long, default_value_t = 10.0)]

@@ -7,6 +7,10 @@ description: "Node.js and Electron SDK"
 
 ## Call remote models with a client-only package
 
+The v0.81.0 release predates the client-only package. If the release has no
+`mesh-llm-sdk-client` tarball for your platform, use the
+[embedded SDK](#install-the-embedded-sdk) in client mode.
+
 Use `@mesh-llm/sdk-client` on Node.js 24 or later if you have a mesh invitation
 and only need remote inference. Its native addon omits the embedded host and
 serving runtime. Download the tarball and its `.sha256` file for your platform
@@ -80,6 +84,14 @@ this does not reserve resources. Unknown, unsupported, unavailable or incomplete
 capacity returns `null`; stopped nodes reject. The timestamp is the oldest
 observation in Unix milliseconds; callers choose a freshness policy for long
 inference. The total pool is not a per-request context limit.
+
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
 
 ## Read live runtime metrics
 

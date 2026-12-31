@@ -564,7 +564,6 @@ fn linux_machine(nvidia: bool) -> HostRuntimeProfile {
         arch: "x86_64".to_string(),
         target_triple: Some("x86_64-unknown-linux-gnu".to_string()),
         glibc_version: Some("2.39".to_string()),
-        cpu_features: None,
         available_flavors: flavors,
         gpus: Vec::new(),
         cuda: nvidia.then(|| HostCudaProfile {
@@ -574,6 +573,7 @@ fn linux_machine(nvidia: bool) -> HostRuntimeProfile {
         }),
         rocm: None,
         vulkan: None,
+        cpu_features: None,
     }
 }
 

@@ -26,22 +26,31 @@
 //! answer would be a second one under the same id.
 //!
 //! A request that sets `max_tokens` or `max_completion_tokens` resumes only
-//! when the stream carried an exact count of what the caller received: a
-//! usage frame sent after the last delivered content and before the break.
-//! A frame can carry several tokens, so counting frames cannot prove that
-//! budget remains. Skippy 0.80.16 sends its only usage frame after the
-//! finish frame, so a capped stream it serves never has that count and is
-//! not resumed: its failure stays visible to the caller. Uncapped requests
-//! need no count. Resuming capped streams needs a backend that sends usage
-//! frames during the answer.
+//! when the backend stated how many tokens the caller received, up to and
+//! including the last delivered content. A frame can carry several tokens, so
+//! counting frames cannot prove that budget remains. The route loop asks for
+//! that count on every content chunk (see [`with_counts_requested`]) and the
+//! relay takes it off again before the caller sees the chunk. A backend that
+//! does not know the header states no count: its capped streams are not
+//! resumed, and their failure stays visible to the caller. Uncapped requests
+//! need no count.
 //!
 //! The state lives in a task-local the route loop scopes around its attempts,
 //! as `private_scope` and `probe` do for theirs: the relay records what the
 //! caller received and a later attempt runs as the continuation of that
 //! stream, without a new parameter through every dispatch path.
 
+use super::delivered_count::has_content;
+use crate::network::openai::request_normalize::ResponseAdapter;
+use crate::network::openai::request_parse::header_values_from_parsed_raw;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::cell::RefCell;
+
+/// Asks Skippy to state on each content chunk of a streamed chat answer the
+/// usage behind all the text so far: `1` turns it on. A backend that does not
+/// know the header ignores it.
+const STREAM_DELTA_USAGE_HEADER: &str = "x-stream-delta-usage";
 
 tokio::task_local! {
     static STREAM_RESUME: RefCell<StreamResume>;
@@ -54,6 +63,15 @@ pub(in crate::network::openai) struct StreamResume {
     allow: bool,
     /// The output cap the request set itself, if any.
     completion_cap: Option<u64>,
+    /// Whether the caller asked for the final usage chunk; its other chunks
+    /// then carry a null `usage`.
+    include_usage: bool,
+    /// Whether the caller asked for a running usage on every chunk
+    /// (`stream_options.continuous_usage_stats`, a vLLM option).
+    continuous_usage: bool,
+    /// Whether this node, not the caller, asked the current attempt's target
+    /// to state counts on its content chunks.
+    counts_requested: bool,
     /// Filled by the relay when a committed stream broke and it held the
     /// caller's stream open instead of ending it.
     delivered: Option<DeliveredStream>,
@@ -80,9 +98,9 @@ pub(in crate::network::openai) struct StreamResume {
 pub(in crate::network::openai) struct DeliveredStream {
     pub(in crate::network::openai) content: String,
     /// Completion tokens behind `content`, as far as the stream shows them:
-    /// the last usage watermark plus one per content frame after it, else
-    /// one per content frame. A frame can carry several tokens, so this is
-    /// a lower bound.
+    /// the last count the backend stated plus one per content frame after it,
+    /// else one per content frame. A frame can carry several tokens, so this
+    /// is a lower bound unless the backend's count covers all of `content`.
     pub(in crate::network::openai) completion_tokens: u64,
     pub(in crate::network::openai) id: Option<Value>,
     pub(in crate::network::openai) created: Option<Value>,
@@ -225,23 +243,85 @@ pub(in crate::network::openai) fn set_allowed_when(possible: bool, raw: &[u8]) {
         .flatten();
     let allowed = body.as_ref().is_some_and(request_supports_resume);
     let cap = body.as_ref().and_then(completion_cap);
+    let stream_option = |name: &str| {
+        body.as_ref()
+            .and_then(|body| body.get("stream_options")?.get(name)?.as_bool())
+            .unwrap_or(false)
+    };
+    let include_usage = stream_option("include_usage");
+    let continuous_usage = stream_option("continuous_usage_stats");
     with(|state| {
         state.allow = allowed && !state.resumed;
         state.completion_cap = cap;
+        state.include_usage = include_usage;
+        state.continuous_usage = continuous_usage;
+        state.counts_requested = false;
     });
 }
 
+/// `raw` as this attempt sends it: with [`STREAM_DELTA_USAGE_HEADER`] added
+/// when its stream may be resumed ([`set_allowed`]) and only a stated count
+/// can show what its output cap leaves. Unchanged when the caller asks for the
+/// counts itself: they are then its own to receive.
+pub(in crate::network::openai) fn with_counts_requested(
+    raw: &[u8],
+    response_adapter: ResponseAdapter,
+) -> Cow<'_, [u8]> {
+    let needed = response_adapter == ResponseAdapter::OpenAiChatCompletionsStream
+        && with(|state| state.allow && state.completion_cap.is_some() && !state.continuous_usage)
+            .unwrap_or(false);
+    // Skippy reads the first value.
+    let ask = needed
+        && header_values_from_parsed_raw(raw, STREAM_DELTA_USAGE_HEADER)
+            .is_ok_and(|values| values.first().is_none_or(|value| value != "1"));
+    let line_end = raw.windows(2).position(|pair| pair == b"\r\n");
+    let Some(headers_start) = line_end.filter(|_| ask).map(|at| at + 2) else {
+        return Cow::Borrowed(raw);
+    };
+    with(|state| state.counts_requested = true);
+    let mut asking = raw.to_vec();
+    asking.splice(
+        headers_start..headers_start,
+        format!("{STREAM_DELTA_USAGE_HEADER}: 1\r\n").into_bytes(),
+    );
+    Cow::Owned(asking)
+}
+
+/// A client-facing chunk without the count only this node asked for, as the
+/// backend would have sent it unasked. Every other frame is unchanged.
+pub(in crate::network::openai) fn without_requested_count(data: String) -> String {
+    let requested = with(|state| state.counts_requested.then_some(state.include_usage)).flatten();
+    let Some(include_usage) = requested else {
+        return data;
+    };
+    let Ok(mut chunk) = serde_json::from_str::<Value>(&data) else {
+        return data;
+    };
+    let unfinished = chunk
+        .pointer("/choices/0/finish_reason")
+        .is_none_or(Value::is_null);
+    if !(has_content(&chunk) && unfinished && chunk["usage"].is_object()) {
+        return data;
+    }
+    if include_usage {
+        chunk["usage"] = Value::Null;
+    } else if let Some(chunk) = chunk.as_object_mut() {
+        chunk.remove("usage");
+    }
+    chunk.to_string()
+}
+
 /// Whether a hand-off may proceed against the request's output cap, given
-/// the best exact token count the relay could establish. Without a cap any
-/// count works. With a cap the count must be exact: only a usage watermark
-/// that covers all delivered content is — a frame can carry several tokens,
-/// so counting frames is a lower bound, and a lower bound cannot establish
-/// that budget remains. A resume on it could grant the continuation more
-/// than the cap leaves, so a capped request keeps its read error instead.
-pub(in crate::network::openai) fn budget_left_after_reliable(exact_tokens: Option<u64>) -> bool {
+/// the count the backend stated for all delivered content, if it did. Without
+/// a cap any count works. With a cap only a stated count does: a frame can
+/// carry several tokens, so counting frames is a lower bound, and a lower
+/// bound cannot establish that budget remains. A resume on it could grant the
+/// continuation more than the cap leaves, so a capped request keeps its read
+/// error instead.
+pub(in crate::network::openai) fn budget_left_after_reliable(stated_tokens: Option<u64>) -> bool {
     with(|state| match state.completion_cap {
         None => true,
-        Some(cap) => exact_tokens.is_some_and(|tokens| tokens < cap),
+        Some(cap) => stated_tokens.is_some_and(|tokens| tokens < cap),
     })
     .unwrap_or(false)
 }
@@ -505,8 +585,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// Production compares against the request's output cap only with an
-    /// exact count (`budget_left_after_reliable`); this lower-bound variant
+    /// Production compares against the request's output cap only with a
+    /// stated count (`budget_left_after_reliable`); this lower-bound variant
     /// stays here to contrast its semantics in the gate test below.
     fn budget_left_after(completion_tokens: u64) -> bool {
         with(|state| {
@@ -754,7 +834,7 @@ mod tests {
             assert!(allowed());
             assert!(budget_left_after(3));
             assert!(!budget_left_after(4));
-            // A capped request needs an exact count for a hand-off: a
+            // A capped request needs a stated count for a hand-off: a
             // lower bound cannot establish that budget remains.
             assert!(!budget_left_after_reliable(None));
             assert!(budget_left_after_reliable(Some(3)));
@@ -767,6 +847,82 @@ mod tests {
             assert!(!allowed());
             set_allowed_when(false, &raw(json!({"stream":true,"messages":[]})));
             assert!(!allowed());
+        })
+        .await;
+    }
+
+    const CHAT_STREAM: ResponseAdapter = ResponseAdapter::OpenAiChatCompletionsStream;
+
+    #[tokio::test]
+    async fn counts_are_requested_only_for_a_capped_stream_that_may_resume() {
+        with_stream_resume(async {
+            let capped = raw(json!({"stream":true,"max_tokens":4,"messages":[]}));
+            let asks = |raw: &[u8], adapter| {
+                String::from_utf8(with_counts_requested(raw, adapter).into_owned())
+                    .unwrap()
+                    .starts_with(
+                        "POST /v1/chat/completions HTTP/1.1\r\nx-stream-delta-usage: 1\r\n",
+                    )
+            };
+            set_allowed_when(true, &capped);
+            assert!(asks(&capped, CHAT_STREAM));
+            assert!(!asks(&capped, ResponseAdapter::OpenAiResponsesStream));
+            assert!(!asks(&capped, ResponseAdapter::None));
+
+            set_allowed_when(false, &capped);
+            assert!(
+                !asks(&capped, CHAT_STREAM),
+                "no other target, or resume is off"
+            );
+
+            let uncapped = raw(json!({"stream":true,"messages":[]}));
+            set_allowed_when(true, &uncapped);
+            assert!(!asks(&uncapped, CHAT_STREAM));
+
+            begin_continuation(continuation());
+            set_allowed_when(true, &capped);
+            assert!(
+                !asks(&capped, CHAT_STREAM),
+                "a request resumes at most once"
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn only_counts_this_node_asked_for_are_taken_off() {
+        let counted = json!({"id":"x","choices":[{"index":0,"delta":{"content":"1"},"finish_reason":null}],"usage":{"completion_tokens":1}});
+        let taken_off = |raw: Vec<u8>| {
+            set_allowed_when(true, &raw);
+            with_counts_requested(&raw, CHAT_STREAM);
+            serde_json::from_str::<Value>(&without_requested_count(counted.to_string())).unwrap()
+        };
+        with_stream_resume(async {
+            let body = json!({"stream":true,"max_tokens":4,"messages":[]});
+            let chunk = taken_off(raw(body.clone()));
+            assert_eq!(chunk["choices"], counted["choices"]);
+            assert!(chunk.get("usage").is_none());
+
+            // The frames around the counts keep their usage.
+            for kept in [
+                json!({"id":"x","choices":[],"usage":{"completion_tokens":3}}),
+                json!({"id":"x","choices":[{"index":0,"delta":{"content":"2"},"finish_reason":"stop"}],"usage":{"completion_tokens":3}}),
+            ] {
+                assert_eq!(without_requested_count(kept.to_string()), kept.to_string());
+            }
+
+            // With include_usage a content chunk carries a null usage.
+            let mut include_usage = body.clone();
+            include_usage["stream_options"] = json!({"include_usage":true});
+            assert_eq!(taken_off(raw(include_usage)).get("usage"), Some(&Value::Null));
+
+            let client_asks = String::from_utf8(raw(body))
+                .unwrap()
+                .replace("Host: x\r\n", "Host: x\r\nX-Stream-Delta-Usage: 1\r\n");
+            assert_eq!(taken_off(client_asks.into_bytes()), counted);
+            let running_usage = json!({"stream":true,"max_tokens":4,"messages":[],
+                "stream_options":{"include_usage":true,"continuous_usage_stats":true}});
+            assert_eq!(taken_off(raw(running_usage)), counted);
         })
         .await;
     }

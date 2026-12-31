@@ -151,3 +151,67 @@ fn a_hand_edit_made_while_an_apply_is_pending_is_not_written_over() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), hand_edit);
     assert_eq!(state.revision(), 0);
 }
+
+#[test]
+fn private_edits_cannot_mask_other_changes_or_override_a_competing_draft() {
+    let dir = test_dir();
+    let path = dir.path().join("config.toml");
+    let original = "[gpu]\nparallel = 1\n";
+    std::fs::write(&path, original).unwrap();
+    let mut state = ConfigState::load(&path).unwrap();
+    for (parallel, change_private) in [(2, false), (1, true)] {
+        let edited = format!(
+            "[gpu]\nparallel = {parallel}\n[private]\nnodes = [\"{}\"]\n",
+            "ab".repeat(32)
+        );
+        std::fs::write(&path, &edited).unwrap();
+        let mut draft = state.config().clone();
+        if change_private {
+            draft.private.nodes.push("cd".repeat(32));
+        }
+        assert!(matches!(
+            state.apply(draft, 0),
+            ApplyResult::RevisionConflict {
+                current_revision: 0
+            }
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+    }
+}
+
+#[test]
+fn missing_unreadable_and_deleted_files_are_distinct() {
+    let dir = test_dir();
+    let path = dir.path().join("config.toml");
+    let mut state = ConfigState::load(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(matches!(
+        state.apply(state.config().clone(), 0),
+        ApplyResult::PersistError(_)
+    ));
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, "").unwrap();
+    assert!(matches!(
+        state.apply(state.config().clone(), 0),
+        ApplyResult::RevisionConflict { .. }
+    ));
+    let mut state = ConfigState::load(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(matches!(
+        state.apply(state.config().clone(), 0),
+        ApplyResult::RevisionConflict { .. }
+    ));
+    assert!(!path.exists());
+}
+
+#[test]
+fn an_in_memory_apply_needs_no_disk_baseline() {
+    let mut state = ConfigState::in_memory(MeshConfig::default());
+    let mut draft = state.config().clone();
+    draft.gpu.parallel = Some(2);
+    assert!(matches!(
+        state.apply(draft, 0),
+        ApplyResult::Applied { revision: 1, .. }
+    ));
+    assert_eq!(state.config().gpu.parallel, Some(2));
+}

@@ -8,6 +8,11 @@ updates:
     ignore:
       # Skippy crate versions and the runtime source pin move together.
       - dependency-name: "skippy-*"
+    groups:
+      # The exporter only accepts the SDK of its own version.
+      opentelemetry:
+        patterns:
+          - "opentelemetry*"
 
   - package-ecosystem: npm
     directory: /mesh/crates/mesh-llm-ui

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::{
     PlacementObjective, RuntimeSliceStagePlan, SplitParticipant, SplitTopologyPlan,
     split_stage_plan_labels, stage_decode_ms_labels, stage_idle_pct_labels,
@@ -35,13 +37,20 @@ impl SplitPlacementPolicy {
         model_ref: &str,
         plan: &SplitTopologyPlan,
         stages: &[RuntimeSliceStagePlan],
-        speed_aware: bool,
+        participants: &HashMap<String, &SplitParticipant>,
     ) {
         let overridden = stages
             .iter()
             .zip(&plan.stages)
             .any(|(stage, planned)| stage.layer_end != planned.layer_end);
         let estimates = plan.throughput.as_ref().filter(|_| !overridden);
+        let missing: Vec<_> = plan
+            .stages
+            .iter()
+            .filter_map(|stage| participants.get(&stage.node_id))
+            .filter(|peer| !has_rate(peer))
+            .map(|peer| peer.node_id.fmt_short().to_string())
+            .collect();
         tracing::info!(
             topology_id,
             model_ref,
@@ -53,9 +62,10 @@ impl SplitPlacementPolicy {
             speed_aware_placement_requested = true,
             placement_objective = ?self.objective,
             closed_loop = self.closed_loop,
-            placement_fallback = (!speed_aware).then_some("missing_or_stale_candidate_speed"),
+            placement_fallback = (!missing.is_empty()).then_some("missing_or_stale_candidate_speed"),
+            missing_speed_nodes = (!missing.is_empty()).then(|| tracing::field::debug(&missing)),
             initial_cut_overridden = overridden,
-            auto_balance_applied = speed_aware && !overridden,
+            auto_balance_applied = estimates.is_some(),
             stage_decode_ms = ?estimates.map(stage_decode_ms_labels),
             stage_idle_pct = ?estimates.map(|rates| stage_idle_pct_labels(rates, plan.parallel_lanes)),
             "planned resource-aware split runtime topology"
