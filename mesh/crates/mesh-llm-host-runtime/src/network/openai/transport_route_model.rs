@@ -11,6 +11,7 @@ use crate::network::openai::response::stream_resume;
 use crate::network::openai::routing_rank::{RankedCandidates, rank_targets_by_context};
 use crate::network::reservations::RoutingReservation;
 use crate::network::router::PlacementWeight;
+use mesh_llm_routing::context::no_context_eligible_target_reason;
 
 pub(crate) struct RouteModelRequestContext<'a> {
     /// Peer ingress may execute local targets only, never discover a fallback peer.
@@ -109,11 +110,7 @@ pub async fn route_model_request(
 /// The stream never reached `[DONE]`, so the wire transcript is marked
 /// incomplete before the terminating chunk, as a truncated relay does.
 async fn close_held_stream(tcp_stream: &mut ClientStream) {
-    use tokio::io::AsyncWriteExt;
-    tcp_stream
-        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
-    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
-    let _ = tcp_stream.shutdown().await;
+    crate::network::openai::response::close_incomplete_chat(tcp_stream, &mut None).await;
 }
 
 struct RouteModelRequestArgs<'a> {
@@ -149,15 +146,6 @@ enum RouteModelDisposition {
     /// Continue the caller's committed stream with this request on the next target.
     Resume(Vec<u8>),
     Return(RouteDispatchOutcome),
-}
-
-fn no_context_eligible_target_reason(model: &str, required_tokens: Option<u32>) -> String {
-    match required_tokens {
-        Some(tokens) => format!(
-            "no context-compatible target for model '{model}' can fit approximately {tokens} tokens"
-        ),
-        None => format!("no eligible target for model '{model}'"),
-    }
 }
 
 async fn cache_target_for_request(
@@ -232,11 +220,23 @@ async fn automatic_execution_candidates(
 ) -> Vec<election::InferenceTarget> {
     let path = &request.client_path;
     let Ok((None, excluded)) = super::super::ingress::parse_mesh_routing_headers(request) else {
-        return super::super::workload_routing::eligible_targets(
+        let eligible = super::super::workload_routing::eligible_targets(
             node,
             model,
             path,
             &targets.candidates(model),
+        )
+        .await;
+        let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+            request.exchange_seq,
+            model,
+        );
+        return super::super::workload_routing::specialty_capable_targets(
+            node,
+            model,
+            path,
+            required_spec.as_ref(),
+            eligible,
         )
         .await;
     };
@@ -245,11 +245,23 @@ async fn automatic_execution_candidates(
     candidates.retain(|target| {
         !matches!(target, election::InferenceTarget::Remote(peer) if excluded.contains(peer))
     });
-    super::super::workload_routing::media_capable_targets(
+    let candidates = super::super::workload_routing::media_capable_targets(
         node,
         model,
         path,
         request.body_json.as_ref(),
+        candidates,
+    )
+    .await;
+    let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+        request.exchange_seq,
+        model,
+    );
+    super::super::workload_routing::specialty_capable_targets(
+        node,
+        model,
+        path,
+        required_spec.as_ref(),
         candidates,
     )
     .await
@@ -510,10 +522,8 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         prompt_bytes: crate::network::affinity::prompt_bytes(affinity_body),
         refused_by_trust_policy: false,
     };
-    // `request.raw` was already stabilized at ingress (finalize_forwarded_request
-    // resolves the capsule client nonce once, before target selection), so every
-    // attempt here — including a timeout retry to a different target — forwards
-    // the identical nonce instead of letting each target's frontend mint its own.
+    // The request's nonce was settled when it was read, so every attempt here,
+    // a retry on another target included, sends the same one.
     // After a committed stream broke, the request rewritten to continue it.
     let mut resumed_request: Option<BufferedHttpRequest> = None;
     for (idx, target) in ordered.into_iter().enumerate() {
@@ -523,8 +533,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         // Admission and dispatch read the same request: the continuation's
         // rewritten body once a committed stream broke, the original before.
         let forwarding_request = resumed_request.as_ref().unwrap_or(request);
-        let forwarding_raw = forwarding_request.raw.as_slice();
-        stream_resume::set_allowed(idx + 1 < total_targets, request.raw.as_slice());
+        let forwarding_raw = attempt_raw(request, forwarding_request, idx + 1 < total_targets);
         // A prior attempt in this same loop may have probed a response,
         // recorded ITS peer's served-model headers into the sink, and then still
         // been classified retryable (e.g. context overflow) -- drain that
@@ -586,7 +595,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             &mut tcp_stream,
             &target,
             Some(model),
-            forwarding_raw,
+            &forwarding_raw,
             retry_policy,
             RouteAttemptLoggingContext {
                 request_id: request.request_id,
@@ -710,6 +719,18 @@ async fn model_resumable(node: &mesh::Node, model: &str) -> bool {
             }
         });
     stream_resume::model_supports_resume(model, reasoning)
+}
+
+/// The bytes one attempt sends for `forwarding`, `request` or its
+/// continuation, once it is settled whether this attempt's stream may be
+/// resumed: a capped one that may asks its target for token counts.
+fn attempt_raw<'r>(
+    request: &BufferedHttpRequest,
+    forwarding: &'r BufferedHttpRequest,
+    another_target: bool,
+) -> std::borrow::Cow<'r, [u8]> {
+    stream_resume::set_allowed(another_target, &request.raw);
+    stream_resume::with_counts_requested(&forwarding.raw, request.response_adapter)
 }
 
 /// After a committed stream broke with another target left, the request that

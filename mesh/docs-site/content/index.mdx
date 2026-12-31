@@ -5,48 +5,45 @@ description: "Mesh serves large local models across multiple machines through on
 
 # Introducing Mesh LLM
 
-Mesh LLM turns the machines you already have — a laptop, a gaming rig, a mini
-PC, a box in a datacenter — into one OpenAI-compatible inference surface. Run
-any model across nodes in your homelab, in your business, or on the internet.
-Large models get split into smaller pieces, memory-bound GPUs run smaller
-layer slices, and layers land on right-sized nodes.
+Mesh LLM serves models on one machine or across several through a single
+OpenAI-compatible API. A laptop can send requests to models on a workstation.
+For [supported large models](/docs/running-models/running-large-models/),
+several machines can each run part of the model.
 
-Built on the [Skippy inference engine](https://skippy.sh), Mesh adds peer
-discovery, model-level routing, an OpenAI-compatible proxy, a web console,
-plugins, and SDKs around the same serving implementation.
+[Skippy](https://github.com/Mesh-LLM/skippy) runs the models. Mesh handles
+peer discovery, request routing, the console, plugins, and SDKs.
 
 ## Serve your first model
 
-Install the executable, finish setup, and start a node:
+[Install Mesh for your platform](/docs/getting-started/installing-mesh/).
+To run in the foreground, decline the background service when setup asks.
+If the installer skipped setup, run `mesh-llm setup --no-service`.
 
-```console
-curl -fsSL https://meshllm.cloud/install.sh | bash
-mesh-llm setup
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
+```sh
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
-The console opens at [http://localhost:3131](http://localhost:3131) and the
-OpenAI-compatible API at [http://localhost:9337/v1](http://localhost:9337/v1).
-Send a chat message in the console, then try an agent — the
-[quickstart](/docs/getting-started/) walks through all of it.
+If setup already started a node, use `mesh-llm load unsloth/Qwen3-0.6B-GGUF:Q4_K_M`
+instead. Open the [console](http://localhost:3131) and try a prompt once the
+model loads. The [quickstart](/docs/getting-started/) covers the first chat
+and how to connect a second machine.
 
-## Drop-in for the tools you already use
+## Connect your tools
 
-Point any OpenAI client at the local endpoint:
+For clients that read `OPENAI_BASE_URL`, set it in the shell that starts your app.
 
-```console
+```sh
 export OPENAI_BASE_URL=http://localhost:9337/v1
 ```
 
-Goose, VS Code, opencode, pi, and every other OpenAI-compatible tool work
-without changes, and `mesh-llm goose`, `mesh-llm opencode`, and `mesh-llm pi`
-launch the popular coding agents against your mesh. See
-[coding agents](/docs/integrations/agents/).
+If a client requires an API key for this default local endpoint, use a
+placeholder such as `dummy`. See [coding agents](/docs/integrations/agents/)
+for launcher commands and model requirements.
 
 ## Run many models, route by model
 
-Every node advertises the models it can serve, and the `model` field of an
-OpenAI request selects the host:
+Use a model ID from your own node's response. The IDs below are examples.
+Mesh picks a node serving the requested model.
 
 ```console
 $ curl -s http://localhost:9337/v1/models | jq '.data[].id'
@@ -67,13 +64,12 @@ for the full path a request takes.
 
 ## Split one large model
 
-When a model exceeds one GPU, Mesh divides it into ordered stages. Stage zero
-drives the OpenAI request and runs the first layers; activation frames stream
-between stages over end-to-end encrypted QUIC; tokens come back through stage
-zero. A 646 GB model can serve across machines that each hold one slice. See
-[running large models](/docs/running-models/running-large-models/).
+When a supported model exceeds one machine's capacity, Mesh can divide it
+into stages. The first stage runs the initial layers and sends activations to
+the next stage. Results return through the first stage, which streams the
+response. See [running large models](/docs/running-models/running-large-models/).
 
-## Your app. Powered by Mesh.
+## Embed Mesh in an app
 
 Embed a lightweight client — or a full local-serving node — with the
 [SDKs](/docs/sdks/): [Python](/docs/sdks/sdk-python/),
@@ -90,10 +86,11 @@ subscriptions. Start with the [plugins overview](/docs/plugins/).
 
 ## Join a mesh
 
-Join the [public mesh](/docs/meshes/) at meshllm.cloud to borrow capacity from
-other nodes, or run [your own mesh](/docs/meshes/private-meshes/) with join
-tokens. Traffic between nodes is end-to-end encrypted by QUIC whether peers
-connect directly or through a relay.
+Use [public discovery](/docs/meshes/) to find advertised meshes, or
+[connect your machines by invite](/docs/meshes/private-meshes/#connect-without-public-discovery).
+A join token tells peers how to connect. Set up
+[admission control](/docs/meshes/private-meshes/#restrict-membership) to
+restrict membership. QUIC encrypts peer traffic even over relays.
 
 ## Browse the catalog
 

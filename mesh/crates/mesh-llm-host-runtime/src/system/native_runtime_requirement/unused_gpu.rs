@@ -220,7 +220,6 @@ mod tests {
             arch: "aarch64".to_string(),
             target_triple: None,
             glibc_version: None,
-            cpu_features: None,
             available_flavors: BTreeSet::from([
                 NativeRuntimeBackendKind::Cpu,
                 NativeRuntimeBackendKind::Cuda,
@@ -232,6 +231,7 @@ mod tests {
             }),
             rocm: None,
             vulkan: None,
+            cpu_features: None,
         }
     }
 

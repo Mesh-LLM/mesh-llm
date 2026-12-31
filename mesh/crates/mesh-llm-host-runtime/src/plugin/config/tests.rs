@@ -1,9 +1,9 @@
 use super::*;
-use crate::plugin::schema_validation::plugin_schema_availability_from_store_root;
 use mesh_llm_config::{
     ConfigDiagnosticCode, ConfigDiagnosticSeverity, FlashAttentionType,
     env_override_in_child_for_test, validate_config_diagnostics_with_plugin_schemas,
 };
+use mesh_llm_plugin_manager::schema_validation::from_store;
 use mesh_llm_plugin_manager::{
     InstalledPluginApplyMode, InstalledPluginConfigSchema, InstalledPluginConstraint,
     InstalledPluginManifestMetadata, InstalledPluginMetadata, InstalledPluginRestartScope,
@@ -35,6 +35,7 @@ fn config_override_env_names_owner_totality_is_unchanged() {
             "MESH_LLM_NO_UPDATE_CHECK",
             "MESH_LLM_NO_RUNTIME_DOWNLOAD",
             "MESH_LLM_DNS_FALLBACK",
+            "MESH_LLM_NO_PORT_MAPPING",
             "MESH_LLM_BENCHMARK_TUNE_TRIAL",
             "MESH_LLM_EVENT_SYSTEM_TRIAL_MODE"
         ]
@@ -255,6 +256,26 @@ fn load_config_through_production_wrapper_rejects_invalid_dns_fallback_env_overr
 }
 
 #[test]
+fn load_config_through_production_wrapper_applies_no_port_mapping_env_override() {
+    if !env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::load_config_through_production_wrapper_applies_no_port_mapping_env_override"
+        ),
+        "MESH_LLM_NO_PORT_MAPPING",
+        "1",
+    ) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let config_path = temp.path().join("config.toml");
+    std::fs::write(&config_path, "[network]\nport_mapping = true\n").unwrap();
+
+    let config = load_config(Some(&config_path)).expect("load config with port_mapping override");
+    assert!(!config.network.port_mapping_enabled());
+}
+
+#[test]
 fn load_config_through_production_wrapper_applies_no_runtime_download_env_override() {
     if !env_override_in_child_for_test(
         concat!(
@@ -351,6 +372,7 @@ fn test_model(name: &str) -> ModelConfigEntry {
         request_defaults: None,
         multimodal: None,
         advanced: None,
+        specialties: None,
         gpu_id_from_legacy_shim: false,
     }
 }
@@ -455,14 +477,14 @@ where
 fn parse_config_toml_with_plugin_store(raw: &str, store_root: &Path) -> Result<MeshConfig> {
     let config = base_parse_config_toml(raw)?;
     validate_config_with_plugin_schemas(&config, Some(raw), |plugin_name| {
-        plugin_schema_availability_from_store_root(store_root, plugin_name)
+        from_store(store_root, plugin_name)
     })?;
     Ok(config)
 }
 
 fn validate_config_with_plugin_store(config: &MeshConfig, store_root: &Path) -> Result<()> {
     validate_config_with_plugin_schemas(config, None, |plugin_name| {
-        plugin_schema_availability_from_store_root(store_root, plugin_name)
+        from_store(store_root, plugin_name)
     })
 }
 
@@ -472,7 +494,7 @@ fn plugin_config_diagnostics_with_plugin_store(
     store_root: &Path,
 ) -> Vec<ConfigDiagnostic> {
     validate_config_diagnostics_with_plugin_schemas(config, raw_toml, |plugin_name| {
-        plugin_schema_availability_from_store_root(store_root, plugin_name)
+        from_store(store_root, plugin_name)
     })
 }
 

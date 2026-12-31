@@ -280,8 +280,13 @@ fn is_post_update_restart() -> bool {
 /// Hardware probes shell out to platform tools, so this runs on a blocking
 /// thread and reports whenever it finishes. Startup never waits for it. The
 /// returned owner cancels and joins probes before runtime teardown.
+///
+/// A process that reports nothing probes nothing: an opted-out node, and the
+/// internal plugin service every `serve` starts (see
+/// [`is_internal_plugin_service`]). Skippy's reporting is on only when this
+/// one is, so one check covers both.
 pub fn report_hardware_profile() -> HardwareReport {
-    HardwareReport::start(|| {
+    HardwareReport::start_if(mesh_llm_analytics::is_reporting(), || {
         use mesh_llm_system::hardware::Metric;
 
         // Note the metric *not* requested: `Metric::Hostname` would name the
@@ -293,7 +298,7 @@ pub fn report_hardware_profile() -> HardwareReport {
             Metric::GpuCount,
             Metric::IsSoc,
         ]);
-        let profile = skippy_hardware_profile::host_runtime_profile();
+        let profile = mesh_llm_system::native_runtime_install::host_runtime_profile();
         if skippy_hardware_profile::probe::is_cancelled() {
             return;
         }
@@ -793,7 +798,6 @@ mod tests {
             arch: "x86_64".to_owned(),
             target_triple: None,
             glibc_version: None,
-            cpu_features: None,
             available_flavors: [
                 NativeRuntimeBackendKind::Cpu,
                 NativeRuntimeBackendKind::Rocm,
@@ -814,6 +818,7 @@ mod tests {
             cuda: None,
             rocm: None,
             vulkan: None,
+            cpu_features: None,
         };
         let hardware = serving_hardware(&survey, &profile.available_flavors);
         let properties = skippy_host_profile(&profile, &survey, &hardware);

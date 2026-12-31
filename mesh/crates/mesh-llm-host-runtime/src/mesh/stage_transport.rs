@@ -368,11 +368,7 @@ pub(crate) fn artifact_transfer_allowed_by_topology(
 /// Channels returned by Node::start for inbound tunnel streams.
 pub struct TunnelChannels {
     pub rpc: tokio::sync::mpsc::Receiver<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)>,
-    pub http: tokio::sync::mpsc::Receiver<(
-        EndpointId,
-        iroh::endpoint::SendStream,
-        iroh::endpoint::RecvStream,
-    )>,
+    pub http: tokio::sync::mpsc::Receiver<crate::mesh::pre_admission::HttpTunnel>,
     pub stage: tokio::sync::mpsc::Receiver<(
         EndpointId,
         iroh::endpoint::SendStream,
@@ -704,8 +700,12 @@ impl Node {
         &self,
         lifecycle: crate::inference::skippy::StageControlHandle,
     ) {
-        *self.stage_control_tx.lock().await = Some(lifecycle.sender());
-        *self.stage_control_lifecycle.lock().await = Some(lifecycle);
+        // Publish the sender and its load policy together. Admission takes
+        // these locks in the same order before resolving a model.
+        let mut sender = self.stage_control_tx.lock().await;
+        let mut handle = self.stage_control_lifecycle.lock().await;
+        *sender = Some(lifecycle.sender());
+        *handle = Some(lifecycle);
     }
 
     #[cfg(test)]
@@ -975,6 +975,16 @@ impl Node {
         // Serialize claim validation, source resolution, and load execution
         // against other local stage-control commands.
         let control_tx_guard = self.stage_control_tx.lock().await;
+        // New leases check the plugin before claiming the topology. The
+        // incumbent also replays its local claim to detect a higher term,
+        // which must remain observable even if its plugin went down.
+        if matches!(
+            request,
+            crate::inference::skippy::StageControlRequest::Load(_)
+                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
+        ) {
+            self.stage_control_uses_sessions().await?;
+        }
         let control_tx = control_tx_guard.clone();
         self.resolve_stage_control_request(
             control_tx.as_ref(),
@@ -1044,6 +1054,7 @@ impl Node {
         use prost::Message as _;
 
         let timeout = Self::stage_control_request_timeout(&request);
+        let metered = request.is_claim_or_load() && self.stage_control_uses_sessions().await?;
         if let crate::inference::skippy::StageControlRequest::Load(load)
         | crate::inference::skippy::StageControlRequest::LoadLocal(load) = &request
         {
@@ -1052,9 +1063,17 @@ impl Node {
         let frame = stage_control_request_to_proto(self.endpoint.id(), request)?;
         let response = tokio::time::timeout(timeout, async {
             self.ensure_current_stage_control_peer(peer_id).await?;
-            let (mut send, mut recv) = self
-                .open_skippy_stage_mesh_stream(peer_id, skippy_protocol::STAGE_STREAM_CONTROL)
-                .await?;
+            let (mut send, mut recv) = if metered {
+                self.open_mesh_subprotocol_stream(
+                    peer_id,
+                    super::stage_sessions::LOAD_PROTOCOL,
+                    super::stage_sessions::MAJOR,
+                )
+                .await?
+            } else {
+                self.open_skippy_stage_mesh_stream(peer_id, skippy_protocol::STAGE_STREAM_CONTROL)
+                    .await?
+            };
             write_len_prefixed(&mut send, &frame.encode_to_vec()).await?;
             let buf = read_len_prefixed(&mut recv).await?;
             let response = decode_stage_response(&buf)
@@ -1067,7 +1086,14 @@ impl Node {
         .await
         .map_err(|_| {
             anyhow::anyhow!("timeout waiting for stage control response after {timeout:?}")
-        })??;
+        })?
+        .map_err(|error| {
+            if metered {
+                super::stage_sessions::control_error(peer_id, error)
+            } else {
+                error
+            }
+        })?;
 
         match &response {
             crate::inference::skippy::StageControlResponse::Ready(ready) => {

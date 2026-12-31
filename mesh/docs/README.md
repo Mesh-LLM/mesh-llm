@@ -6,9 +6,12 @@ Use this hub to find project guides that are not owned by a single Rust crate.
 
 | Need | Doc |
 |---|---|
-| Field-by-field `config.toml` reference | [Canonical configuration reference](https://meshllm.cloud/docs/pages/config-reference/) |
+| Field-by-field `config.toml` reference | [Canonical configuration reference](https://meshllm.cloud/docs/configuration/config-reference/) |
 | PR8 host-integration source/sink evidence | [CONFIGURATION_PR8_CLOSEOUT_AUDIT.md](CONFIGURATION_PR8_CLOSEOUT_AUDIT.md) |
 | Install, run, service mode, model storage | [USAGE.md](USAGE.md) |
+| Windows CUDA, WSL2, and LAN troubleshooting | [Windows and WSL2](WINDOWS.md) |
+| Test a local GGUF without mesh networking | [Local development](USAGE.md#serve-a-local-gguf-for-development) |
+| Serve chat, speech, and embeddings together | [Multi-model example](USAGE.md#serve-chat-speech-and-embeddings-together) |
 | Private meshes, published meshes, public joining | [MESHES.md](MESHES.md#ownership-and-admission-control) |
 | Local routing reputation and target cooldowns | [NODE_REP.md](NODE_REP.md) |
 | Pin an API request to a provider, inspect prices, or exclude peers | [PROVIDER_SELECTION.md](PROVIDER_SELECTION.md) |
@@ -18,8 +21,10 @@ Use this hub to find project guides that are not owned by a single Rust crate.
 | Embedding, rerank, encoder-decoder, OCR, and audio models | [NON_CHAT_MODELS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/NON_CHAT_MODELS.md) |
 | Contribute or publish layer package repositories | [LAYER_PACKAGE_REPOS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md) |
 | Goose, Claude Code, OpenCode, Pi, curl, blackboard | [AGENTS.md](AGENTS.md) |
-| Command-by-command CLI reference | [CLI.md](CLI.md) |
+| Command-by-command CLI reference | [CLI user guide](https://meshllm.cloud/docs/reference/cli/) |
 | Local request ledger, retention, artifacts, and maintenance | [LOGGING.md](LOGGING.md) |
+| Automatic model selection and committees | [Virtual models](plugins/virtual-models.md) · [Mixture of Agents](design/MOA_GATEWAY.md) |
+| Additional inference backends | [DwarfStar](plugins/dwarfstar.md) · [Flash-MoE](plugins/flash-moe.md) |
 | Exo comparison | [EXO_COMPARISON.md](EXO_COMPARISON.md) |
 
 ## Skippy and skippy-model-package docs
@@ -79,7 +84,7 @@ Shared routing target ownership lives at
 
 Developers migrating from backend-linked release commands should use the
 host/runtime/product commands in
-[design/NATIVE_RUNTIMES.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/NATIVE_RUNTIMES.md#development-loop-boundary).
+[design/NATIVE_RUNTIMES.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/NATIVE_RUNTIMES.md#build-and-release).
 Installed and portable products keep their selected runtime beside the neutral
 host or in the documented package-owned directory, with the user cache only as
 a fallback.

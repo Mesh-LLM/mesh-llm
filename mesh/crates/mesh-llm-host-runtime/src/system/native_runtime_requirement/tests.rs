@@ -403,3 +403,36 @@ fn only_a_cpu_that_cannot_run_the_runtime_makes_a_restart_pointless() {
     let offline = refused(Some("no network yet"));
     assert!(!cpu_cannot_run_native_runtime(&offline));
 }
+
+#[cfg(feature = "dynamic-native-runtime")]
+#[test]
+fn a_cpu_compatible_candidate_keeps_startup_retryable() {
+    use super::super::native_runtime_install::{NativeRuntimeResolutionError, RejectedCandidate};
+    use skippy_native_runtime::CandidateRejection::{CpuFeaturesMissing, CudaToolkitNotDetected};
+
+    let mut error = resolution_error(false)
+        .downcast::<NativeRuntimeResolutionError>()
+        .unwrap();
+    let cpu = CpuFeaturesMissing {
+        missing: vec!["avx2".into()],
+    };
+    let toolkit = CudaToolkitNotDetected { required: 12 };
+    error.candidates = vec![
+        RejectedCandidate {
+            id: "bundled".into(),
+            reasons: vec![cpu.clone()],
+        },
+        RejectedCandidate {
+            id: "cuda".into(),
+            reasons: vec![toolkit],
+        },
+    ];
+
+    // Installing the missing toolkit could make the CUDA runtime usable.
+    assert!(!cpu_cannot_run_native_runtime(&anyhow::Error::new(
+        error.clone()
+    )));
+    // If both builds require AVX2, installing the toolkit cannot help.
+    error.candidates[1].reasons.push(cpu);
+    assert!(cpu_cannot_run_native_runtime(&anyhow::Error::new(error)));
+}

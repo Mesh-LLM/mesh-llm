@@ -9,7 +9,15 @@ Rust, Node.js, Python, Swift, and Kotlin expose an embedded node with the same
 public capabilities. Names and async syntax follow each language's conventions;
 model workloads, filters, metadata, pagination and operation behavior match.
 
-## Choose a node role
+For Node.js, the client-only [`@mesh-llm/sdk-client`](/docs/sdks/sdk-node/)
+package was added after v0.81.0. On v0.81.0, use the embedded `@mesh-llm/sdk`
+in client mode. On releases with the client-only package, use it
+to join by invitation and call remote models without shipping the embedded
+host. The client-only addon's `Node` entry point supports remote inference
+without a local HTTP listener or serving runtime. In Rust, Python, Swift, and
+Kotlin, use the embedded client role.
+
+## Choose an embedded node role
 
 | Role | Rust builder | Other SDKs' mode | Behavior |
 |---|---|---|---|
@@ -47,16 +55,21 @@ establish that its target can serve models locally.
 | Native runtimes | Explicit install with progress, list, resolve/validate, remove/prune and version/ABI queries |
 | Model discovery | List all primary-mesh advertisements, combine typed filters, follow bounded pages, and look up an exact ID |
 | Compatible inference | LLM-only compatibility model list; protocol-preserving request and SSE stream APIs |
-| Document OCR | Binary PDF/image upload, exact model ID, output-format/page options, and provider status/body |
+| Compatibility OCR | Binary PDF/image upload, exact model ID, output-format/page options, and provider status/body |
+| Native inference tasks | Embeddings, reranking, synthesis, decisions, file transcription, OCR, image similarity, depth, and classification with routing and cancellation |
 | Mesh memberships | Add, list and remove additional isolated memberships without loading local models again |
 | Live transcription | Send signed 16-bit mono PCM, commit turns, read events, and stop the session |
 
-SDK changes must update all five language surfaces, native bridges, tests,
-product docs and website examples together. Use matching language packages
-and native artifacts.
+Native tasks default to local-first routing. If a compatible local provider
+is unavailable, the SDK can send the input, including audio, documents, and
+images, to a peer. Choose local-only routing to keep inputs on this device.
 
-Inference requests and OCR calls check HTTP success by default across all five
-SDKs. Use Rust's `request_raw`, `stream_raw` or `document_ocr_raw` for deliberate
+The five SDKs and their native bindings are maintained in the MeshLLM
+repository. Use matching language packages and native artifacts for the target
+platform.
+
+OpenAI-compatible inference and compatibility OCR check HTTP success by
+default across all five SDKs. Use Rust's `request_raw`, `stream_raw` or `document_ocr_raw` for deliberate
 provider-status handling. Other SDKs offer `raiseForStatus: false` or Python's
 `raise_for_status=False` on raw request methods. Raw responses retain status,
 content type and body. Node.js raw responses expose `statusCode`, `contentType`,
@@ -69,28 +82,28 @@ Live sessions start with `start_live_transcription` in Rust/Python or
 and turn detection with threshold `0.5`, 300 ms prefix padding and 500 ms
 silence. An explicit null turn detector (Python `None`) enables push-to-talk.
 Sessions retain speech-start/stop, delta, committed, completed and error events.
-Rust, Node.js, Swift and Kotlin embedded live sessions use in-process typed
-channels to a locally loaded speech model; they do not open HTTP or WebSocket
-connections. Remote-only speech models are rejected explicitly. Rust callers
-can opt into network relaying with
-`LiveTranscription::start`. Model queries use the in-process discovery service.
-Native sessions validate audio rate, cadence and VAD settings before startup
-returns; invalid options fail before audio is accepted.
-The Python SDK retains its current transport pending native transcription support.
+Embedded live sessions use in-process typed channels to a locally loaded
+speech model across all five SDKs. Pick a provider that advertises live
+transcription. Rust also offers explicit network relaying through
+`LiveTranscription::start`. The embedded transport validates audio rate,
+cadence, and voice activity detection settings at startup.
 
 ## Discover all models; choose the right operation
 
-The native `node.models` catalog includes local and remote LLM, speech,
+The native catalog (`node.models()` in Rust, `node.models` in the other SDKs)
+includes local and remote LLM, speech,
 embedding, reranking, decision and OCR advertisements. It is the node's observed
 inventory in its primary mesh, not the downloadable catalog or a global
 registry. Extra memberships do not merge into it implicitly.
 
 Compatibility model lists include only available confirmed LLMs. Non-LLM
 models retain their inference endpoints. For example, discover an OCR model
-through `node.models`, then invoke document OCR with that exact ID.
+through the native catalog, then invoke document OCR with that exact ID.
 
-Pages have `data` and `next_cursor`. List filters combine with AND; retain the
-same filters when continuing a cursor and restart when its snapshot expires.
+Pages have `data` and a continuation cursor called `next_cursor` in Rust,
+Node.js, and Python or `nextCursor` in Swift and Kotlin. Filters combine with
+AND. Keep the same filters when continuing a cursor and restart the query
+if its snapshot expires.
 Runtime limits, capability evidence, thinking controls and payment observations
 remain associated with each provider. A single replica's limits are not a
 promise about all replicas. Missing metadata means unknown.

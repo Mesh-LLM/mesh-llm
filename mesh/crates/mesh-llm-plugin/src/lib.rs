@@ -21,6 +21,7 @@ pub mod plugin_status;
 pub mod request_transform;
 mod runtime;
 mod simple_plugin;
+pub mod stage_session;
 mod virtual_model;
 
 pub use async_trait::async_trait;
@@ -81,8 +82,8 @@ pub use manifest::{
     web_ui_bundle, web_ui_config_section, web_ui_contribution, web_ui_page,
 };
 pub use virtual_model::{
-    HostInferenceRequest, HostInferenceResponse, VirtualModelCandidate, VirtualModelInvocation,
-    VirtualModelResponse,
+    HostDecisionRequest, HostDecisionResponse, HostInferenceRequest, HostInferenceResponse,
+    VirtualModelCandidate, VirtualModelInvocation, VirtualModelResponse, VirtualModelSpecialty,
 };
 pub mod mcp {
     pub use crate::dsl::mcp::{
@@ -141,9 +142,15 @@ pub mod host_capabilities {
     /// The host calls request transforms on inference requests at ingress
     /// (see [`crate::request_transform`]).
     pub const REQUEST_TRANSFORM: &str = crate::request_transform::REQUEST_TRANSFORM_CAPABILITY;
+    /// The host can call operator-selected stage session handlers.
+    pub const STAGE_SESSION: &str = crate::stage_session::CAPABILITY;
     /// The host invokes `model_source.v1` plugins for model acquisition,
     /// search availability annotation, and receipt audits (see [`crate::model_source`]).
     pub const MODEL_SOURCE: &str = crate::model_source::MODEL_SOURCE_CAPABILITY;
+    /// The host populates `VirtualModelCandidate::specialties` and
+    /// `supports_system_one` and serves `inference/decisions` on the plugin
+    /// inference RPC bridge (see [`crate::PluginContext::decide`]).
+    pub const VIRTUAL_MODEL_DECISIONS: &str = "virtual_model_decisions.v1";
 
     /// Why a plugin with `manifest` cannot run on this host: a capability its
     /// manifest requires that the host does not list.
@@ -190,6 +197,14 @@ pub mod host_capabilities {
             && !host_supports(REQUEST_TRANSFORM)
         {
             return Some("host does not support required request_transform.v1 transforms");
+        }
+        if manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == STAGE_SESSION)
+            && !host_supports(STAGE_SESSION)
+        {
+            return Some("host does not support required stage_session.v1 events");
         }
         // An approver on a host that asks nobody must say so rather than run.
         if manifest

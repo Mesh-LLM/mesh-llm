@@ -72,6 +72,7 @@ fn build_built_in_config_schema() -> ConfigSchema {
             "network.dns_fallback",
             string_enum(["never", "if-system-empty", "deferred"]),
         ),
+        network_setting("network.port_mapping", ConfigValueSchema::Boolean),
         relay_list_setting("network.iroh_relays"),
         relay_list_setting("network.nostr_relays"),
         logging_audit_setting("logging.audit.enabled", ConfigValueSchema::Boolean),
@@ -276,6 +277,12 @@ fn model_entry_settings() -> Vec<ConfigSettingSchema> {
             &format!("{model_prefix}.download_sources"),
             ConfigValueSchema::Array {
                 items: Box::new(ConfigValueSchema::String),
+            },
+        ),
+        basic_setting(
+            &format!("{model_prefix}.specialties"),
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::object()),
             },
         ),
     ]);

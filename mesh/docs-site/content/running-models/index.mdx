@@ -1,11 +1,18 @@
 ---
-title: "Choose A Model"
-description: "Choose a Model"
+title: "Choose a Model"
+description: "Choose a model that fits your machine and serve it through Mesh."
 ---
 
 # Choose a Model
 
-Start with a model that fits comfortably. After you see console chat working, move up to larger models or add more machines.
+Start with a model that fits on one machine. To try a small model on a fresh
+installation, use the [quickstart](/docs/getting-started/). If you already
+have a node running, load the model into it for local use. To share it
+with peers, start the host with `serve --model` as shown below.
+
+```sh
+mesh-llm load unsloth/Qwen3-0.6B-GGUF:Q4_K_M
+```
 
 ## Gemma 4 starting points
 
@@ -30,13 +37,16 @@ mesh-llm models show unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
 Search the catalog:
 
 ```sh
-mesh-llm models search gemma
+mesh-llm models search gemma --catalog
 ```
 
 ## Serve the selected model
 
+If no node is running, start one with the model you picked. For example,
+on a machine with about 12 GB available, try the following command.
+
 ```sh
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
+mesh-llm serve --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
 ```
 
 ## When to add machines
@@ -47,7 +57,9 @@ Add another machine when:
 - you want another machine to serve a different model
 - you want an API-only laptop to route to a workstation
 
-For multi-machine large-model serving, use catalog entries with layer packages. Layer packages let Mesh place parts of a supported model across available machines while requests still go through `http://localhost:9337/v1`.
+To [split a large model](/docs/running-models/running-large-models/),
+look for catalog entries with layer packages. Mesh can place groups of
+layers on different machines while your app uses `http://localhost:9337/v1`.
 
 ## Letting Mesh choose
 
@@ -59,6 +71,10 @@ instead; the Mixture-of-Agents plugin
 answers with a committee. See
 [Automatic routing](/docs/capabilities/automatic-routing/).
 
-To choose by size or cost yourself, read `/v1/models`: each entry carries
-`parameter_count_b`, `parameter_size`, `quant`, `context_length`, and current
-load, so a client can sort and send that model's name.
+To choose by size yourself, read `/mesh/v1/models?kind=llm&available=true`. The
+`metadata` of an entry can have `parameter_count_b`, `parameter_size`, and `quant`,
+and each provider its `runtime.context_length`. Leave out the entries without the
+field you need, sort the others, and send that model's name. Mesh chooses the
+provider, so for the context, take the smallest limit among the providers whose
+`available` is `true`. A limit that is missing or `0` is unknown. See
+[Mesh model discovery](/docs/capabilities/model-discovery/).

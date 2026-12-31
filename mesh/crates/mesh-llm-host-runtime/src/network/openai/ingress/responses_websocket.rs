@@ -520,14 +520,16 @@ impl TurnExecution {
             let mut request = request;
             let trust_decided =
                 Box::pin(super::trust_policy::decide(&self.node, &mut request, false)).await;
-            let dispatch = handle_buffered_api_request(
+            // As in HTTP ingress, keep the large dispatch future off the stack.
+            // Otherwise join! moves it inline alongside the capture future.
+            let dispatch = Box::pin(handle_buffered_api_request(
                 capture_writer,
                 request,
                 ProxyConnectionContext { route },
                 self.source_addr,
                 IngressType::LocalOpenAi,
                 trust_decided,
-            );
+            ));
             let capture = async {
                 tokio::select! {
                     outcome = crate::network::openai::response::capture_responses_events(
@@ -599,9 +601,8 @@ async fn accept_websocket(
         return None;
     };
     let response = format!(
-        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {}\r\n{}\r\n",
-        derive_accept_key(key.as_bytes()),
-        client.response_headers()
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        derive_accept_key(key.as_bytes())
     );
     if client.write_all(response.as_bytes()).await.is_err() {
         return None;

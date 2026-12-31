@@ -246,6 +246,13 @@ fn network_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             MESHLLM_CATEGORY,
             52,
         )),
+        "network.port_mapping" => Some(sp(
+            "Router port mapping",
+            "Ask the router to forward a port to this node (UPnP, PCP or NAT-PMP), so that peers can reach it directly. Turned off, the node never asks, and peers behind some NATs use a relay instead. `MESH_LLM_NO_PORT_MAPPING` overrides it.",
+            MESHLLM_CATEGORY,
+            53,
+        )
+        .hint("toggle")),
         _ => None,
     }
 }
@@ -261,7 +268,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
         .hint("toggle")),
         "updates.check" => Some(sp(
             "Check for updates",
-            "Look for a newer release at startup and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
+            "Look for a newer release at startup, then once a day, and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
             MESHLLM_CATEGORY,
             40,
         )
@@ -448,7 +455,7 @@ fn runtime_policy_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "runtime.reconcile_model_targets" => Some(sp(
             "Reconcile model targets",
-            "Allow the runtime loop to reconcile configured model targets against current mesh demand.",
+            "Allow the runtime loop to reconcile configured model targets against the demand this node sees.",
             RUNTIME_POLICY_CATEGORY,
             10,
         )
@@ -930,6 +937,12 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             "Per-model override for the ordered list of model download sources.",
             RUNTIME_CATEGORY,
             15,
+        )),
+        "models.<model-ref>.specialties" => Some(sp(
+            "Domain specialties",
+            "Domain specialties ({ domain, scope, description }) advertised for specialist decision routing.",
+            RUNTIME_CATEGORY,
+            16,
         )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(

@@ -3,7 +3,7 @@
 Use this operational reference for installation details, setup, service mode,
 model storage, and runtime control.
 
-For command-by-command CLI usage, model resolution rules, and JSON automation examples, see [CLI.md](CLI.md). For the field-by-field `config.toml` reference, see the [canonical configuration reference](https://meshllm.cloud/docs/pages/config-reference/).
+For command-by-command CLI usage, model resolution rules, and JSON automation examples, see [CLI guide](https://meshllm.cloud/docs/reference/cli/). For the field-by-field `config.toml` reference, see the [canonical configuration reference](https://meshllm.cloud/docs/configuration/config-reference/).
 
 ## Installation details
 
@@ -25,9 +25,11 @@ To opt into the latest published prerelease bundle instead:
 curl -fsSL https://meshllm.cloud/install.sh | bash -s -- --pre-release
 ```
 
-The installer puts `mesh-llm` on your `PATH`. After install, run `mesh-llm setup`
-to finish runtime configuration and, on macOS, Linux, and Windows, optionally
-install the background service.
+On macOS and Linux, follow the installer's printed `PATH` instructions.
+On Windows, open a new terminal if the installer updated your user `PATH`.
+If setup didn't run during installation, use `mesh-llm setup` to configure
+the runtime and optionally install the background service. For a foreground
+node, skip the service with `mesh-llm setup --no-service`.
 
 On Windows the installer also adds a **MeshLLM** entry to the Start menu. It
 opens the web console at `http://127.0.0.1:3131/`, starting the node first when
@@ -68,7 +70,8 @@ Requirements:
 - `just`
 - `cmake`
 - Rust toolchain
-- Node.js 24 + npm
+- Node.js 24 and pnpm 10 or newer for the console
+- `sccache` and the [platform linker](../../CONTRIBUTING.md#prerequisites)
 
 Backend-specific notes:
 
@@ -81,18 +84,17 @@ For full build details, see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Common commands
 
-```bash
-mesh-llm setup
-mesh-llm serve --auto
-mesh-llm serve --model Qwen2.5-32B
-mesh-llm serve --join <token>
-mesh-llm serve --discover=my-mesh
-mesh-llm serve --model MiniMax-M2.5-Q4_K_M --mesh-guardrails metrics
-mesh-llm client --auto
-mesh-llm gpus
-mesh-llm discover
-mesh-llm discover --name "my-mesh"
-```
+Choose one startup command per machine. If a node is already running, use
+[local runtime control](#local-runtime-control) to load a model into it.
+
+| Task | Command |
+| --- | --- |
+| Start a model without public discovery | `mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M` |
+| Use another node's model by invite | `mesh-llm client --join-file invite.txt` |
+| Join a public mesh as a client | `mesh-llm client --auto` |
+| Join a public mesh as a serving node | `mesh-llm serve --auto` |
+| Look for a named public mesh | `mesh-llm discover --name "my-mesh"` |
+| Inspect local GPUs | `mesh-llm gpus` |
 
 To pin an inference request to a specific mesh provider, use the HTTP API's
 `x-mesh-target` header alongside the exact model ID. See
@@ -102,12 +104,12 @@ fail-closed behavior, and paid-provider requirements.
 Mesh workflow details live in [MESHES.md](MESHES.md). Big-model split serving
 lives in [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
 
-If you run `mesh-llm` with no arguments, it prints `--help` and exits. It does not start the console or bind ports until you choose a mode.
+If you run `mesh-llm` with no arguments, it prints a short usage summary and exits. Use `mesh-llm --help` for the full reference. It does not start the console or bind ports until you choose a mode.
 Bare `mesh-llm serve` loads startup models from `[[models]]` in `~/.mesh-llm/config.toml`.
 
 ## Benchmark tuning
 
-`mesh-llm benchmark tune` measures local model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, creates temporary per-trial configs, starts isolated local `mesh-llm serve` children, sends OpenAI-compatible chat-completion requests, reports decode tok/s plus setup/readiness/request/shutdown/total timing stats for each context/batch/ubatch/mmap/mlock/flash-attention/speculative-decoding candidate, and keeps trial logs under `target/gpu-tune/`.
+`mesh-llm benchmark tune` measures local model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, creates temporary per-trial configs, starts isolated local `mesh-llm serve` children, sends OpenAI-compatible chat-completion requests, reports decode tok/s plus setup/readiness/request/shutdown/total timing stats for each context/batch/ubatch/mmap/mlock/flash-attention/speculative-decoding candidate, and keeps trial logs in a `mesh-llm-tune` folder in the system temporary directory. The report gives the path of each log.
 
 Benchmark tune reports the raw highest-throughput trial, the Pareto frontier for decode tok/s versus `ctx_size`, and a recommended trial. By default, the recommendation treats candidates within `10.0%` of the raw best decode tok/s as throughput-equivalent, then chooses the largest context window among those candidates. Decode tok/s here is completion tokens over the whole request, prefill included. The readiness request sends a different prompt, so it doesn't put the measured one in the cache. A trial's `prefill` counts show how many prompt tokens were cached anyway and how long the rest took. They're missing when the trial failed or the server didn't report them all, and missing means unknown, not uncached.
 
@@ -128,7 +130,7 @@ mesh-llm benchmark tune --model /models/qwen3-8b.gguf --launch-args
 
 If `--mmap-values` is omitted, benchmark tune tries `auto`, `true`, and `false`. If `--mlock-values` is omitted, it tries `false` and only tries `true` when the current mlock limit can cover the evaluated budget. If `--flash-attention` is omitted, flash attention is not varied during the sweep; when supplied (e.g. `--flash-attention on,off`), trial count doubles and the recommendation applies the best flash attention setting.
 If `--speculative-types` is omitted, benchmark tune uses `auto`: native MTP and the bounded MTP + request-local N-gram cache composite are tried for MTP-looking targets, locally discoverable draft models are tried when available, and a disabled baseline is included for comparison. Use `--speculative-types mtp,mtp-ngram,draft,disabled` to force an explicit speculative sweep, or `--no-speculative-tune` to run only the disabled baseline.
-Use `--apply` to write the recommended settings into `~/.mesh-llm/config.toml`, and combine with `--replace-existing` to overwrite existing writable recommendation fields. `--launch-args` prints generated `mesh-llm serve` arguments for local launch without writing config.
+Use `--apply` to write the recommended settings into `~/.mesh-llm/config.toml`, and combine with `--replace-existing` to overwrite existing writable recommendation fields. `--launch-args` runs the same trials and prints generated `mesh-llm serve` arguments for local launch without writing config, so it cannot be combined with `--apply`.
 Use `--debug-telemetry` when proving speculative decoding behavior: each trial log includes Skippy debug telemetry, including `llama_stage.native_mtp.*` summary attributes for MTP drafted, accepted, rejected, and accept-rate counts.
 
 Use `mesh-llm gpus detect` when you want to refresh the raw hardware fingerprint, bandwidth, and compute hints rather than benchmark model-serving throughput.
@@ -137,7 +139,7 @@ Use `mesh-llm gpus detect` when you want to refresh the raw hardware fingerprint
 
 Use `mesh-llm setup` after the executable is installed. It configures the native runtime and can install the background service on macOS, Linux, and Windows.
 
-See [CLI.md](CLI.md) for the setup flags and the service options.
+See [CLI guide](https://meshllm.cloud/docs/reference/cli/) for the setup flags and the service options.
 
 ## Model catalog
 
@@ -171,6 +173,62 @@ mesh-llm serve --gguf ~/my-models/custom-model.gguf
 mesh-llm serve --gguf ~/my-models/qwen3.5-4b.gguf --mmproj ~/my-models/mmproj-BF16.gguf
 ```
 
+### Serve a local GGUF for development
+
+Use `--local-model-only` to test one model directly with Skippy. This starts
+the OpenAI-compatible API at `http://127.0.0.1:9337/v1` without discovery,
+peers, plugins, the console, or the management API.
+
+```sh
+mesh-llm serve --local-model-only --gguf /models/model.gguf
+```
+
+Pass absolute paths to `--gguf`, `--model`, and `--mmproj`. Resolve symlinks
+first, for example with `realpath` on a Hugging Face cache entry. This mode
+can't resolve catalog names or Hugging Face references. The complete model
+must fit within local capacity and any `--max-vram` limit.
+
+For production clients, including tool calls, use regular `mesh-llm serve`.
+It handles request normalization and can route to peers or split a model.
+Use `--headless` to hide the console UI while keeping the management API.
+
+### Serve chat, speech, and embeddings together
+
+Start one node with Qwen3 for chat, Whisper for transcription and MiniLM
+for embeddings. This example works with the v0.81.0 release. Run it in a
+fresh directory with the API and console ports free.
+
+```bash
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin -o ggml-tiny.bin
+
+mesh-llm serve \
+  --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M \
+  --model "$PWD/ggml-tiny.bin" \
+  --model second-state/All-MiniLM-L6-v2-Embedding-GGUF:Q8_0
+```
+
+In a second terminal, list the available models and their operations.
+The OpenAI-compatible `/v1/models` list includes only language models.
+
+```bash
+curl -fsS 'http://127.0.0.1:9337/mesh/v1/models?available=true' \
+  | jq '.data[] | {id, operations}'
+```
+
+Use the ID for each operation on the same listener. The local Whisper file
+can have an ID starting with `local-gguf/sha256-`.
+
+| Operation | Endpoint |
+| --- | --- |
+| `chat` | `POST /v1/chat/completions` |
+| `transcription` | `POST /v1/audio/transcriptions` |
+| `embedding` | `POST /v1/embeddings` |
+
+**ONNX support** arrived after v0.81.0. With a build that supports
+`mesh-llm models search --onnx` and a matching runtime, you can also pass
+an ONNX directory or its primary graph to `--model`. See the
+[Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/004cbf758946916888969a7b29fe263beed1372e/docs-site/content/running-models/onnx.mdx).
+
 ## Startup config
 
 `mesh-llm serve` also loads startup models from `~/.mesh-llm/config.toml` by default.
@@ -184,7 +242,9 @@ defaults from the file.
 Use `source_policy = "local-required"` when every split-serving node already
 has the same GGUF bytes and the runtime must never fetch or copy the model. Use
 the same logical `model` value on every node; `hardware.model_path` is
-node-local and may be a different absolute path on each host.
+node-local and may be a different absolute path on each host. On Windows, write
+it in single quotes, as in `model_path = 'C:\models\orca-70b-q4-k-m.gguf'`: TOML
+reads a backslash in double quotes as an escape.
 
 Node A can use `/etc/mesh-llm/node-a.toml`:
 
@@ -351,13 +411,16 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
 - **`on_demand`**: the daemon starts worker-capable but idle. Configured models
   are preference/candidate metadata, not eager intents. Models load only when
   explicitly requested through local commands, owner-control lifecycle
-  commands, advisory mesh demand, or explicit CLI `--model`/`--gguf`
+  commands, advisory local demand, or explicit CLI `--model`/`--gguf`
   arguments. Explicit CLI models remain eager startup intents.
 
 ### Startup failure policy
 
 - **`best_effort`** (default): continue starting if a configured model fails to
-  load. The daemon stays alive and degraded; the error is logged.
+  load. The daemon stays alive and degraded; the error is logged. A model that
+  could not be fetched because the network was down is tried again after 15
+  seconds, then less and less often, at least every 5 minutes. The wait ends
+  when you unload that model, or load it yourself.
 - **`fail_fast`**: abort startup if any eager startup model fails to load.
   Applies **only** to eager startup intents. The daemon waits for terminal
   outcomes, then orderly closes listeners and metadata and exits nonzero with a
@@ -498,7 +561,9 @@ behavior). New lifecycle commands may return typed `CONTROL_UNSUPPORTED` on
 older hosts.
 
 The example below shows every configuration section with annotations. All
-sections and fields are optional unless noted.
+sections and fields are optional unless noted. A setting you leave out keeps its
+automatic value, so copy only what you want to change. The commented lines need
+a value of your own, another setting, or a runtime path that is not wired yet.
 
 ```toml
 # ~/.mesh-llm/config.toml
@@ -553,7 +618,7 @@ endpoint = "http://localhost:4318"       # OTLP/HTTP collector (metrics endpoint
 ctx_size         = 8192          # context window size (tokens)
 batch            = 512           # n_batch — prompt-processing chunk
 ubatch           = 128           # n_ubatch — micro-batch within a batch
-cache_type_k     = "auto"        # KV key dtype: auto f16 f32 bf16 q8_0 q4_0 …
+cache_type_k     = "auto"        # KV key dtype: auto f16 q8_0 q4_0
 cache_type_v     = "auto"        # KV value dtype (same enum)
 flash_attention  = "auto"        # auto enabled disabled
 kv_offload       = "auto"        # bool or "auto" — KV residency / offload policy
@@ -592,27 +657,19 @@ shared_record_limit  = 4         # max retained shared-prefix records
 
 # --- Hardware and model loading ------------------------------------------
 [defaults.hardware]
-model_runtime    = "auto"        # backend: auto cpu cuda rocm metal vulkan
-device           = "auto"        # device id/index, e.g. "cuda:0" or "0"
+# device = "pci:0000:65:00.0"    # stable ID from `mesh-llm gpus`; needs [gpu] assignment = "pinned"
 gpu_layers       = "auto"        # integer >= -1, or "auto" (all layers)
-placement        = "auto"        # planner placement strategy enum
-split_mode       = "auto"        # multi-GPU split: auto none layer row
-main_gpu         = 0             # primary device index for split_mode tuning
 safety_margin_gb = 2.0           # reserved headroom; maps to fit_target_mib
-fit_target_mib   = 0             # explicit allocatable-memory target (MiB)
+# fit_target_mib = 22528         # explicit allocatable-memory target (MiB)
                                  # do NOT write derived values back into TOML
-fit_context      = "auto"        # bool or "auto" — estimator context-fit mode
 mmap             = "auto"        # bool or "auto" — memory-mapped model load
 mlock            = false         # pin model pages in RAM
-direct_io        = false         # bypass page cache for model reads
-repack           = false         # backend-specific repack flag
-op_offload       = false         # backend-specific op-offload flag
-no_host_buffer   = false         # backend-specific host-buffer flag
-warmup           = "auto"        # bool or "auto" — post-load warmup pass
-check_tensors    = false         # tensor-validation at load time (debug)
 
-# multi-GPU tensor split (per-GPU ratio list or backend-native string)
-# tensor_split = [0.6, 0.4]
+# Rejected by `mesh-llm config validate` and at startup today:
+#   model_runtime (the installed runtime decides: `mesh-llm runtime install`),
+#   placement, split_mode, main_gpu, tensor_split, fit_context, direct_io,
+#   repack, op_offload, no_host_buffer, warmup, check_tensors, lora_adapters,
+#   control_vectors
 
 # staged (skippy) layer ownership — set by planner; override only when manual
 # stage_layer_start = 0
@@ -623,10 +680,6 @@ check_tensors    = false         # tensor-validation at load time (debug)
 # hf_repo     = "org/model-GGUF"
 # hf_file     = "model-q4_k_m.gguf"
 # mmproj      = "mmproj-f16.gguf"
-
-# LoRA adapters and control vectors
-# lora_adapters   = ["/adapters/adapter-1.gguf"]
-# control_vectors = ["/vectors/cv-1.gguf"]
 
 # MoE (Mixture-of-Experts) expert placement
 # cpu_moe   = "auto"   # true: every block's routed experts in host memory;
@@ -644,24 +697,17 @@ tuning_profile       = "balanced"  # macro preset: throughput balanced saver
                                    #   balanced   → preserve runtime defaults
                                    #   saver      → smaller batch/ubatch, lower parallel
                                    # explicit low-level fields always win over preset
-slot_prompt_similarity = 0.5       # slot-reuse heuristic threshold
-priority               = "normal"  # scheduler priority hint (integer or string)
-
-# CPU affinity and NUMA (advanced — usually leave unset)
-# cpu_affinity = "0-7"
-# numa         = "distribute"
-# poll         = "auto"   # bool or "auto" — polling strategy
 
 # Rejected in model config — stays operational/host-level:
+# slot_prompt_similarity, priority, cpu_affinity, numa, poll
 # threads_http       — HTTP worker pool
 # sleep_idle_seconds — power-management idle
 
 # --- Skippy staged serving -----------------------------------------------
 [defaults.skippy]
 source_policy                   = "fallback" # default; use local-required only for pre-copied GGUFs
-binary_stage_transport          = "auto"    # auto on off
-prefill_chunking                = "fixed"   # fixed schedule none
-prefill_chunk_size              = 512       # tokens per prefill chunk
+prefill_chunking                = "auto"    # auto fixed schedule adaptive-ramp; all but "auto" need a split
+# prefill_chunk_size            = 512       # tokens per prefill chunk; split serving only
 lifecycle_startup_timeout_ms    = 30000     # stage startup grace period (ms)
 lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
 # generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also added to the
@@ -674,10 +720,8 @@ lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
 #                                           # (the local proxy follows it).
 
 # Staged-only / manual topology (set by planner; override carefully)
-# stage_model_path       = "/packages/stage-0.pkg"
-# stage_role             = "prefill"
-# stage_topology         = "2-stage-split"
 # prefill_chunk_schedule = "128,256,512"   # custom progressive schedule
+# Rejected: binary_stage_transport, stage_model_path, stage_role, stage_topology
 
 # --- Speculative decoding ------------------------------------------------
 [defaults.speculative]
@@ -701,7 +745,7 @@ spec_default               = "auto"          # bool or "auto"
 
 # Draft hardware (leave unset to share host model's device)
 # draft_gpu_layers   = -1
-# draft_device       = "cuda:1"
+# draft_device       = "CUDA1"
 # draft_threads      = 4
 # draft_cache_type_k = "q8_0"
 # draft_cache_type_v = "q8_0"
@@ -728,7 +772,7 @@ spec_default               = "auto"          # bool or "auto"
 # Sampling — explicit request values always win
 temperature       = 0.8
 top_p             = 0.95
-top_k             = -1           # -1 = disabled
+top_k             = 0            # 0 = disabled
 min_p             = 0.05
 typical_p         = 1.0
 top_nsigma        = 0.0
@@ -738,10 +782,10 @@ repeat_penalty    = 1.1
 repeat_last_n     = 64
 presence_penalty  = 0.0
 frequency_penalty = 0.0
-seed              = -1           # -1 = random
+# seed            = 42           # fixed seed; unset = random
 
 # Mirostat sampling (alternative to top_p/top_k)
-mirostat_mode          = 0       # 0 off, 1 v1, 2 v2
+mirostat_mode          = "disabled"  # "disabled", 1 or 2
 mirostat_entropy       = 5.0
 mirostat_learning_rate = 0.1
 
@@ -796,7 +840,7 @@ reasoning_budget  = "auto"   # integer, low/medium/high, auto, or unrestricted
 
 # --- Multimodal ----------------------------------------------------------
 [defaults.multimodal]
-mmproj           = "default-mmproj-f16.gguf"  # vision projector path or HF ref
+# mmproj         = "org/repo/mmproj-F16.gguf" # vision projector path or HF ref; usually per-model
 # mmproj_url     = "https://huggingface.co/org/repo/resolve/main/mmproj.gguf"
 mmproj_offload   = "auto"                     # bool or "auto"
 image_min_tokens = 1
@@ -818,24 +862,16 @@ alias = "my-cluster"   # friendly name shown in /api/status
 # ===========================================================================
 # Per-model entries — each [[models]] block overrides specific defaults
 #
-# The optional `profile` field distinguishes multiple entries for the same
-# model artifact. When omitted, the entry uses the default (unnamed) profile.
-# Two entries with the same `model` but different `profile` load as
-# independent serving instances — each with its own settings and its own
-# copy of the model weights.
-#
-# At the routing layer, named profiles appear as `{model_ref}#{profile}`.
-# For example, `Qwen/Qwen3-8B:Q4_K_M#chat`.
-# The default profile (no `#` suffix) keeps the bare model ref for backward
-# compatibility.
+# List each model once: two entries with the same `model` are rejected
+# ("duplicate public served identity"), even with different settings.
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
-# Example 1: GPU-heavy model with staged serving and speculative decoding
+# Example 1: GPU-heavy model with speculative decoding
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "Qwen/Qwen3-8B:Q4_K_M"
+model = "unsloth/Qwen3-8B-GGUF:Q4_K_M"
 
 [models.model_fit]
 ctx_size        = 16384
@@ -852,17 +888,10 @@ max_entries = 128
 min_tokens  = 128
 
 [models.hardware]
-device            = "cuda:0"
+# device = "pci:0000:65:00.0"   # stable ID from `mesh-llm gpus`; needs [gpu] assignment = "pinned"
 gpu_layers        = 99          # all layers on GPU
 fit_target_mib    = 22528       # 22 GiB target
-stage_layer_start = 0           # staged split: this node owns layers 0–15
-stage_layer_end   = 15
-split_mode        = "layer"
-tensor_split      = [0.6, 0.4]  # two-GPU split ratios
-main_gpu          = 0
 mmap              = true
-warmup            = true
-lora_adapters     = ["/adapters/qwen-chat-v2.gguf"]
 
 [models.throughput]
 parallel            = 4
@@ -873,18 +902,19 @@ threads_batch       = 8
 
 [models.skippy]
 source_policy          = "fallback" # or "local-required" for identical pre-copied GGUFs
-prefill_chunking       = "schedule"
-prefill_chunk_size     = 256
-prefill_chunk_schedule = "128,256,512,1024"
+# Split serving only; a model that runs on one node does not start with these:
+# prefill_chunking       = "schedule"
+# prefill_chunk_size     = 256
+# prefill_chunk_schedule = "128,256,512,1024"
 
 [models.speculative]
 mode                   = "draft"
-draft_model            = "org/qwen3-0.6b-draft:Q8_0"
+draft_model            = "unsloth/Qwen3-0.6B-GGUF:Q8_0"
 draft_selection_policy = "manual"
 pairing_fault          = "warn_disable"
 draft_max_tokens       = 8
 draft_gpu_layers       = 28
-draft_device           = "cuda:1"
+draft_device           = "CUDA1"
 draft_cache_type_k     = "q8_0"
 draft_cache_type_v     = "q8_0"
 
@@ -898,11 +928,6 @@ reasoning_budget = 512
 system_prompt    = "You are a helpful coding assistant."
 stop             = ["<|im_end|>"]
 
-[models.multimodal]
-mmproj           = "Qwen/Qwen2.5-VL-7B-Instruct-GGUF/mmproj-f16.gguf"
-mmproj_offload   = true
-image_max_tokens = 8192
-
 [models.advanced.server]
 alias = "qwen3-8b"
 
@@ -911,10 +936,9 @@ alias = "qwen3-8b"
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "bartowski/gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf"
+model = "bartowski/google_gemma-3-1b-it-GGUF/google_gemma-3-1b-it-Q4_K_M.gguf"
 
 [models.hardware]
-model_runtime = "cpu"
 gpu_layers    = 0
 mmap          = true
 
@@ -940,14 +964,11 @@ alias = "gemma-tiny"
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "bartowski/Mixtral-8x7B-Instruct-v0.1-GGUF/Mixtral-8x7B-Instruct-v0.1-Q4_K_M.gguf"
+model = "unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-Q4_K_M.gguf"
 
 [models.hardware]
-device         = "cuda:0"
 gpu_layers     = 32
 n_cpu_moe      = 4             # routed experts of blocks 0-3 in host memory
-split_mode     = "row"
-placement      = "auto"
 fit_target_mib = 20480
 
 [models.model_fit]
@@ -961,23 +982,22 @@ parallel = 2
 threads  = 8
 
 [models.advanced.server]
-alias = "mixtral-8x7b"
+alias = "qwen3-30b-a3b"
 
 # ---------------------------------------------------------------------------
 # Example 4: Vision model from Hugging Face
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "Qwen/Qwen2.5-VL-7B-Instruct-GGUF/qwen2.5-vl-7b-instruct-q4_k_m.gguf"
+model = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"
 
 [models.hardware]
-hf_repo    = "Qwen/Qwen2.5-VL-7B-Instruct-GGUF"
-hf_file    = "qwen2.5-vl-7b-instruct-q4_k_m.gguf"
-device     = "cuda:0"
+hf_repo    = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF"
+hf_file    = "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"
 gpu_layers = 99
 
 [models.multimodal]
-mmproj           = "bartowski/Qwen2.5-VL-7B-Instruct-GGUF/mmproj-f16.gguf"
+mmproj           = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF/mmproj-F16.gguf"
 mmproj_offload   = true
 image_min_tokens = 16
 image_max_tokens = 16384
@@ -987,48 +1007,6 @@ ctx_size = 8192
 
 [models.advanced.server]
 alias = "qwen-vl"
-
-# ---------------------------------------------------------------------------
-# Example 5: Multi-profile — same model, different serving configurations
-# ---------------------------------------------------------------------------
-
-[[models]]
-model = "Qwen/Qwen3-8B:Q4_K_M"
-profile = "deep-context"
-
-[models.model_fit]
-ctx_size = 32768
-prompt_cache = true
-
-[models.throughput]
-parallel = 1
-tuning_profile = "balanced"
-
-[[models]]
-model = "Qwen/Qwen3-8B:Q4_K_M"
-profile = "interactive"
-
-[models.model_fit]
-ctx_size = 8192
-
-[models.throughput]
-parallel = 4
-tuning_profile = "throughput"
-
-[models.hardware]
-device = "cuda:0"
-
-# The first profile ("deep-context") dedicates a large context window with
-# conservative parallelism for document analysis. The second ("interactive")
-# prioritizes throughput for chat-style usage. Each loads independently and
-# appears as a separate model in /v1/models:
-#
-#   Qwen/Qwen3-8B:Q4_K_M             ← default profile (if defined separately)
-#   Qwen/Qwen3-8B:Q4_K_M#deep-context ← named profile
-#   Qwen/Qwen3-8B:Q4_K_M#interactive   ← named profile
-#
-# Weight sharing between profiles is not yet supported — each loads its own
-# copy of the model weights.
 
 # ---------------------------------------------------------------------------
 # Plugin declarations
@@ -1086,7 +1064,10 @@ Config precedence:
 - Explicit `--device` overrides the inherited device selector. Stable GPU IDs
   and backend names such as `CUDA0` resolve before native startup, including
   under automatic assignment. `--device CPU` selects CPU without requiring a
-  GPU inventory, while `--device auto` keeps the inherited selector.
+  GPU inventory, while `--device auto` keeps the inherited selector. The flag
+  also places the layers this node runs in a split that another node
+  coordinates, and a node with several GPUs then offers no more memory than the
+  one it names has. A GPU pinned in the config doesn't apply to those layers.
 - Explicit `--mesh-guardrails <disabled|metrics|enforce>` seeds the
   server-side mesh guardrail mode for hosted Skippy startup models and later
   runtime-loaded models.
@@ -1099,12 +1080,23 @@ Config precedence:
   reserved MiB from detected allocatable memory, and the derived target is not
   written back into TOML.
 - Changing this file affects future starts or reloads, not active sessions.
-- Plugin entries stay in the same file.
+- Plugin entries stay in the same file. An entry without a `command` names an
+  installed plugin. If that plugin is not installed (after `plugins delete`,
+  for example), the node starts without it and prints a warning that says how to
+  install it or to remove the entry. `mesh-llm config validate` still refuses
+  its `[plugin.settings]`, which nothing can check, and so does every save from
+  the console, whatever it changes, until the plugin is installed again or its
+  settings are removed. Two leftovers still stop the node: a model whose
+  `provider` is that plugin, which `plugins delete` names, and an
+  `approve_operations` name that only that plugin declared. An entry that
+  grants access to requests still stops the node, as before, unless it is
+  optional.
 - `[plugin.startup]` controls how long mesh-llm waits for an external plugin to
-  connect and initialize. `optional = true` records a missing installed plugin
-  as inactive instead of rejecting the config, and `lazy_start = true` defers
-  process launch until direct plugin use. This is useful for very slow legacy
-  hosts or emulator-assisted startup paths.
+  connect and initialize. `optional = true` lets the node start when the plugin
+  cannot, also for an entry with a `command`, and drops the warning about a
+  plugin that is not installed, unless its settings keep the console from
+  saving. `lazy_start = true` defers process launch until direct plugin use.
+  This is useful for very slow legacy hosts or emulator-assisted startup paths.
 
 ## Choosing a serving strategy
 
@@ -1114,14 +1106,14 @@ shipped as a dozen separate flags, and reaching a measured operating point meant
 knowing which ones to set together.
 
 ```bash
-mesh-llm serve --model meshllm/Qwen3-8B-Q4_K_M-layers --split --strategy throughput
+mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split --strategy throughput
 ```
 
 | Strategy | For | Composes |
 | --- | --- | --- |
 | `balanced` | the default; unchanged behaviour | nothing |
 | `interactive` | single-stream and agentic coding | `ngram-suffix` speculation, a run-ahead admission budget, final-stage batching off, layers packed onto the fastest node |
-| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when `--split` is set |
+| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when the model is split |
 
 **It only fills in values nobody has stated.** An explicit `[defaults.*]` or
 `[models.*]` value survives, and an explicit flag such as
@@ -1136,7 +1128,8 @@ so a `[models.*]` block still wins. The log names the full path it wrote —
 that overrides the same key keeps its own value while the global default is
 still written for the models that do not.
 
-On a split, the two strategies also want different layer boundaries. Aggregate
+On a split, whether you passed `--split` or the model is too big for one node,
+the two strategies also want different layer boundaries. Aggregate
 throughput is paced by the slowest stage, so `throughput` levels the stages and
 keeps them level as measurement drifts — the same cut `--auto-balance` makes. A
 single request is not paced by the bottleneck: its stages run serialised per
@@ -1156,7 +1149,8 @@ Two honest limits. `throughput` buys fleet throughput and spends per-request
 latency: on the two-node lab it reached 0.84x the unsplit pair's aggregate while
 a request took about 25% longer. And `interactive` picks the N-gram proposers
 because they suit input-grounded output; on freeform prose they can be a net
-loss, so measure the real workload rather than assuming an uplift.
+loss, so measure the real workload rather than assuming an uplift. They only run
+on a split: a node that holds the whole model generates without them.
 
 ## Speculative decode configuration
 
@@ -1169,8 +1163,8 @@ defaults. The resolved plan is validated once before Skippy starts.
 Set `strategy = "auto"` to use a package recommendation, `"disabled"` for
 the no-speculation baseline, or `"mtp"` for native MTP. A package may also
 publish stable names such as `mtp-cache`; that name is valid only for the
-package that declares it. Direct GGUF serving can use `ngram-cache` or
-`ngram-suffix` when it supplies valid N-gram bounds.
+package that declares it. Direct GGUF serving can use `ngram-suffix`, or
+`ngram-cache` when it supplies valid N-gram bounds.
 
 ```toml
 [[models]]
@@ -1219,8 +1213,9 @@ verify_window_pipeline_depth = 2
 ```
 
 Suffix can also run without MTP by setting `strategy = "ngram-suffix"` and
-omitting the extension controls. Layer packages may declare `ngram-suffix` as
-a request-local proposer and standalone strategy. See
+omitting the extension controls. Without N-gram settings, it uses `ngram_min`,
+`ngram_max`, and `ngram_max_proposal_tokens` as above. Layer packages may
+declare `ngram-suffix` as a request-local proposer and standalone strategy. See
 [Suffix N-gram Proposer](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
 contract, telemetry, and benchmark requirements.
 
@@ -1271,7 +1266,8 @@ strategy, `"auto"` included, counts as explicit and re-enables the automatic
 defaults.
 
 To use a draft that is not in the catalog, set `strategy = "dflash"` and point
-`draft_model` at a GGUF whose architecture is `dflash`:
+`draft_model_path` at a local GGUF whose architecture is `dflash` (`draft_model`
+takes a Hugging Face ref instead of a path):
 
 ```toml
 [[models]]
@@ -1279,7 +1275,7 @@ model = "Qwen/Qwen3-4B-GGUF:Q4_K_M"
 
 [models.speculative]
 strategy = "dflash"
-draft_model = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
+draft_model_path = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
 ```
 
 `draft_max_tokens` caps the block. Without it the cap is 6 on Metal and 15
@@ -1377,7 +1373,7 @@ input-grounded output and can be a net loss on freeform prose, so measure the
 target workload rather than assuming an uplift.
 
 For package-authoring rules, see
-[Layer Package Repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md#generation-defaults).
+[Layer Package Repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md).
 For the wire shape of the `generation.speculative_decoding` manifest field, see
 [Skippy Model Package v2 Schema](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/SKIPPY_PACKAGE_V2_SCHEMA.md#generation).
 For strategy diagrams, CLI overrides, and the VerifyWindow telemetry used to
@@ -1559,6 +1555,9 @@ This prints the local GPU inventory with stable IDs, backend device names, VRAM,
 ## Local runtime control
 
 Local hot load and unload target the running daemon on this machine.
+To share a model with another node, start the host with
+[`serve --model`](MESHES.md#create-an-unpublished-mesh-and-join-by-token).
+A local load alone doesn't establish that peers can route to the model.
 
 ```bash
 mesh-llm load Llama-3.2-1B-Instruct-Q4_K_M
@@ -1570,13 +1569,20 @@ mesh-llm runtime guardrails --mode enforce --port 3131
 Management API endpoints:
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 curl localhost:3131/api/runtime
 curl localhost:3131/api/runtime/processes
-curl -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Llama-3.2-1B-Instruct-Q4_K_M"}'
-curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
-curl -X POST localhost:3131/api/runtime/mesh-guardrails \
+mesh_curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
+mesh_curl -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"enforce"}'
 curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
@@ -1698,20 +1704,27 @@ Legacy hosts that do not implement these commands return typed
 Equivalent REST calls:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/control/get-config \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/scan-refresh \
+mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
 # Compatibility alias: retains the legacy snapshot-only response shape.
-curl -s -X POST localhost:3131/api/runtime/control/refresh-inventory \
+mesh_curl -X POST localhost:3131/api/runtime/control/refresh-inventory \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/apply-config \
+mesh_curl -X POST localhost:3131/api/runtime/control/apply-config \
   -H 'Content-Type: application/json' \
   -d '{
     "endpoint":"<control-endpoint>",
@@ -1719,19 +1732,19 @@ curl -s -X POST localhost:3131/api/runtime/control/apply-config \
     "config":{"version":1}
   }' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/load-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/unload-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/unload-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/ensure-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/ensure-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/drain-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/drain-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```
@@ -1798,47 +1811,10 @@ its existing availability projection from a successful scan.
 
 Treat owner-control as the only lane for operator config and inventory clients. Legacy mesh-plane config stream IDs remain reserved for compatibility bookkeeping, but current nodes do not handle config subscribe/push requests on `mesh-llm/1`.
 
-### Mixed-version QA harness
+### Mixed-version checks
 
-Use the task harness when you need executable evidence for mixed-version routing or owner-control bootstrap:
-
-```bash
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary ./target/qa/released/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --evidence-dir .sisyphus/evidence
-```
-
-Loopback-only routing/owner-control smoke:
-
-```bash
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary ./target/qa/released/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --evidence-dir .sisyphus/evidence \
-  --local-only
-```
-
-Owner-control bootstrap lane only:
-
-```bash
-scripts/qa-control-plane-mixed-version.sh \
-  --released-binary ./target/qa/released/mesh-llm \
-  --current-binary ./target/debug/mesh-llm \
-  --evidence-dir .sisyphus/evidence \
-  --local-only \
-  --config-only
-```
-
-To validate the harness contract without starting processes or writing evidence, add `--print-plan`; it prints the planned public, loopback, and owner-control result names as JSON.
-
-`--config-only` skips public-mesh probes and focuses on the owner-control migration lane:
-
-- loopback released/current unpublished-mesh coexistence in both directions
-- current-branch proof that new clients prefer `mesh-llm-control/2`
-- current-branch proof that missing endpoints fail with `ControlEndpointRequired`
-- current-node `runtime bootstrap` / `runtime get-config` evidence when owner-control is enabled
-
-Each real run writes a timestamped evidence directory with `manifest.json`, `commands.jsonl`, `results.jsonl`, `summary.md`, `summary.json`, `versions/*.txt`, process logs, and grouped status/model/chat/control payloads.
-
-If the local bootstrap payload reports `enabled=false`, the harness records a `PREREQ` result explaining that a signed same-owner keystore is required before runtime owner-control requests can be proven on that machine. That is an explicit prerequisite report, not a silent pass.
+Use the [owner-control checks](design/TESTING.md#13-mixed-version-owner-control-coexistence)
+to verify routing between releases separately from authenticated control between
+current nodes. Record each binary's version and whether the target supports
+the requested operation. An unavailable owner identity leaves the control
+check unverified.

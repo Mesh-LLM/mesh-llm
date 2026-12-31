@@ -38,6 +38,15 @@ impl Node {
         open.validate_frame()
             .map_err(|error| anyhow::anyhow!("MeshSubprotocolOpen validation error: {error}"))?;
         match (open.name.as_str(), open.major) {
+            (super::stage_sessions::PROBE_PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.answer_stage_session_probe(remote, send).await
+            }
+            (super::stage_sessions::PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.handle_stage_session(remote, send, recv).await
+            }
+            (super::stage_sessions::LOAD_PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.handle_stage_control(remote, send, recv, true).await
+            }
             (skippy_protocol::STAGE_SUBPROTOCOL_NAME, skippy_protocol::STAGE_SUBPROTOCOL_MAJOR) => {
                 self.handle_skippy_stage_subprotocol_stream(remote, send, recv)
                     .await
@@ -61,7 +70,7 @@ impl Node {
         recv.read_exact(&mut type_buf).await?;
         match type_buf[0] {
             skippy_protocol::STAGE_STREAM_CONTROL => {
-                self.handle_stage_control(remote, send, recv).await
+                self.handle_stage_control(remote, send, recv, false).await
             }
             skippy_protocol::STAGE_STREAM_ARTIFACT_TRANSFER => {
                 self.handle_artifact_transfer_stream(remote, send, recv)
@@ -204,6 +213,7 @@ impl Node {
         remote: EndpointId,
         mut send: iroh::endpoint::SendStream,
         mut recv: iroh::endpoint::RecvStream,
+        metered: bool,
     ) -> anyhow::Result<()> {
         use prost::Message as _;
 
@@ -232,11 +242,16 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Load(_)
                 | crate::inference::skippy::StageControlRequest::LoadLocal(_)
         );
+        anyhow::ensure!(
+            !metered || request.is_claim_or_load(),
+            "expected a metered stage claim or load"
+        );
         let mut response = tokio::select! {
             response = self.authorize_resolve_and_execute_stage_control(
                 remote,
                 request_kind,
                 request.clone(),
+                metered,
             ) => response?,
             // A coordinator that gives up on a load drops this stream and goes
             // back to the stages it has. No longer waiting for the load tells
@@ -261,11 +276,29 @@ impl Node {
         remote: EndpointId,
         request_kind: &str,
         mut request: crate::inference::skippy::StageControlRequest,
+        metered: bool,
     ) -> anyhow::Result<crate::inference::skippy::StageControlResponse> {
         // Keep claims and loads ordered while authorization and source
         // resolution run. The load is enqueued before another claim can pass
         // this gate, so a validated claim cannot become stale mid-resolution.
         let control_tx_guard = self.stage_control_tx.lock().await;
+        if request.is_claim_or_load()
+            && let Err(error) = self.check_stage_sessions(metered).await
+        {
+            use crate::inference::skippy::{
+                StageControlRequest, StageControlResponse, StageCoordinatorClaimAck,
+            };
+            if let StageControlRequest::Claim(claim) = request {
+                return Ok(StageControlResponse::ClaimAccepted(
+                    StageCoordinatorClaimAck {
+                        accepted: false,
+                        claim,
+                        error: Some(error.to_string()),
+                    },
+                ));
+            }
+            return Self::stage_control_load_failure_response(remote, request, error);
+        }
         let control_tx = control_tx_guard.clone();
         let source_fetch = self.peer_stage_source_fetch;
         let response = match self
@@ -365,7 +398,12 @@ impl Node {
     /// A client-only node never serves stages (it starts with no VRAM), so
     /// peers may not make it claim, load or stop one. Inventory and Status
     /// stay readable so split planning can still probe and skip it.
-    async fn refuse_remote_stage_writes_on_client(
+    /// Under a peer evidence verifier, only a requester this node would relay
+    /// may claim or load: a client could otherwise make it fetch a model,
+    /// start a stage and contact the peers its topology names. Stop stays
+    /// open, bound to the stage's coordinator, so a coordinator whose verdict
+    /// lapsed can still tear its stages down.
+    async fn refuse_remote_stage_writes(
         &self,
         remote: EndpointId,
         request: &crate::inference::skippy::StageControlRequest,
@@ -378,12 +416,25 @@ impl Node {
                 | StageControlRequest::LoadLocal(_)
                 | StageControlRequest::Stop(_)
         );
-        if writes_stage && matches!(self.role().await, super::NodeRole::Client) {
+        if !writes_stage {
+            return Ok(());
+        }
+        if matches!(self.role().await, super::NodeRole::Client) {
             tracing::warn!(
                 %remote,
                 "rejecting remote stage-control write on a client-only node"
             );
             anyhow::bail!("client-only node does not serve stages");
+        }
+        let starts_stage = !matches!(request, StageControlRequest::Stop(_));
+        if starts_stage && !self.relays_peer(remote).await {
+            tracing::warn!(
+                %remote,
+                "rejecting remote stage claim or load from a peer without an accepted provider verdict"
+            );
+            anyhow::bail!(
+                "stage claims and loads need a provider whose evidence this node accepts"
+            );
         }
         Ok(())
     }
@@ -393,8 +444,7 @@ impl Node {
         remote: EndpointId,
         request: &crate::inference::skippy::StageControlRequest,
     ) -> anyhow::Result<()> {
-        self.refuse_remote_stage_writes_on_client(remote, request)
-            .await?;
+        self.refuse_remote_stage_writes(remote, request).await?;
         let topologies = self
             .stage_topologies
             .lock()
@@ -469,6 +519,9 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Claim(_) => {}
             crate::inference::skippy::StageControlRequest::Load(load)
             | crate::inference::skippy::StageControlRequest::LoadLocal(load) => {
+                if self.stage_device.is_some() {
+                    load.selected_device.clone_from(&self.stage_device);
+                }
                 let control_tx =
                     control_tx.context("stage control is unavailable before load authorization")?;
                 Self::authorize_stage_load(control_tx, load).await?;

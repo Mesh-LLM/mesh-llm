@@ -8,18 +8,45 @@ updates:
     ignore:
       # Skippy crate versions and the runtime source pin move together.
       - dependency-name: "skippy-*"
+    groups:
+      # The exporter only accepts the SDK of its own version.
+      opentelemetry:
+        patterns:
+          - "opentelemetry*"
 
   - package-ecosystem: npm
     directory: /mesh/crates/mesh-llm-ui
     schedule:
       interval: weekly
     open-pull-requests-limit: 1
+    groups:
+      # react-dom only installs next to the same react version.
+      react:
+        patterns:
+          - react
+          - react-dom
+      # Tailwind's build tools carry their own tailwindcss of the same version.
+      tailwindcss:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
 
   - package-ecosystem: npm
     directory: /mesh/docs-site
     schedule:
       interval: weekly
     open-pull-requests-limit: 1
+    groups:
+      # react-dom only installs next to the same react version.
+      react:
+        patterns:
+          - react
+          - react-dom
+      # Tailwind's build tools carry their own tailwindcss of the same version.
+      tailwindcss:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
 
   - package-ecosystem: github-actions
     directory: /

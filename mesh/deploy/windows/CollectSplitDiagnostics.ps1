@@ -83,8 +83,11 @@ function Invoke-CaptureCommand {
     )
 
     $Target = Join-Path $Path $FileName
+    # Windows PowerShell 5.1 makes an error of each line a command writes to
+    # stderr. With "Stop", the first one would throw the whole output away.
+    $ErrorActionPreference = "Continue"
     try {
-        $Output = & $Command @Arguments 2>&1 | Out-String
+        $Output = & $Command @Arguments 2>&1 | ForEach-Object { "$_" } | Out-String
         Write-TextFile -Path $Target -Content $Output
     } catch {
         Write-TextFile -Path $Target -Content "command failed: $($_.Exception.Message)"
@@ -106,6 +109,13 @@ function Redact-Text {
     return $Redacted
 }
 
+# Windows PowerShell 5.1 reads JSON without a charset as Latin-1; it is UTF-8.
+function Get-ResponseText {
+    param($Response)
+
+    return [System.Text.Encoding]::UTF8.GetString($Response.RawContentStream.ToArray())
+}
+
 function Invoke-HttpCapture {
     param(
         [string]$Path,
@@ -116,8 +126,7 @@ function Invoke-HttpCapture {
     $RedactedPath = Join-Path $Path "$Name.json"
     try {
         $Response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri $Url
-        $Content = [string]$Response.Content
-        Write-TextFile -Path $RedactedPath -Content (Redact-Text $Content)
+        Write-TextFile -Path $RedactedPath -Content (Redact-Text (Get-ResponseText $Response))
     } catch {
         Write-TextFile -Path $RedactedPath -Content "request failed: $($_.Exception.Message)"
     }
@@ -142,7 +151,7 @@ function Invoke-ChatProbe {
     try {
         $Url = ($ApiBase.TrimEnd('/')) + "/chat/completions"
         $Response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Method Post -Uri $Url -ContentType "application/json" -Body $Body
-        Write-TextFile -Path $ProbePath -Content (Redact-Text ([string]$Response.Content))
+        Write-TextFile -Path $ProbePath -Content (Redact-Text (Get-ResponseText $Response))
     } catch {
         Write-TextFile -Path $ProbePath -Content "probe failed: $($_.Exception.Message)"
     }
@@ -163,7 +172,7 @@ function Copy-RuntimeLogTails {
             $SafeName = ($_.FullName -replace '[\\/:*?"<>| ]', '_')
             $Target = Join-Path $LogsDir $SafeName
             try {
-                $Tail = Get-Content -LiteralPath $_.FullName -Tail 400 -ErrorAction Stop | Out-String
+                $Tail = Get-Content -LiteralPath $_.FullName -Tail 400 -Encoding UTF8 -ErrorAction Stop | Out-String
                 Write-TextFile -Path $Target -Content $Tail
             } catch {
                 Write-TextFile -Path $Target -Content "log read failed: $($_.Exception.Message)"
@@ -189,7 +198,7 @@ Write-TextFile -Path (Join-Path $CaptureDir "manifest.json") -Content ($Manifest
 
 if ($MeshBinary) {
     Invoke-CaptureCommand -Path $CaptureDir -FileName "mesh-llm.version.txt" -Command $MeshBinary -Arguments @("--version")
-    Invoke-CaptureCommand -Path $CaptureDir -FileName "mesh-llm.gpus.json" -Command $MeshBinary -Arguments @("gpus", "--json")
+    Invoke-CaptureCommand -Path $CaptureDir -FileName "mesh-llm.gpus.txt" -Command $MeshBinary -Arguments @("gpus", "--json")
 } else {
     Write-TextFile -Path (Join-Path $CaptureDir "mesh-llm.version.txt") -Content "mesh-llm binary not found"
 }

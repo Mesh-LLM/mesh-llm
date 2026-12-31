@@ -14,11 +14,12 @@ mod tests;
 /// Handle an inbound HTTP tunnel bi-stream through in-process execution ingress.
 pub(super) async fn handle_inbound_http_stream(
     node: Node,
-    remote: EndpointId,
+    caller: crate::mesh::pre_admission::HttpCaller,
     quic_send: iroh::endpoint::SendStream,
     mut quic_recv: iroh::endpoint::RecvStream,
     ingress: Option<super::HttpIngress>,
 ) -> Result<()> {
+    let remote = caller.remote;
     let _inflight = node.begin_inflight_request();
 
     let admitted_as = node
@@ -56,14 +57,15 @@ pub(super) async fn handle_inbound_http_stream(
             .and_then(|state| state.suppress_remote_tunneled_request(request_id))
     });
     if let Some(ingress) = ingress {
-        let stream = ClientStream::from_quic_with_prefix(quic_recv, quic_send, prefix);
+        let stream = ClientStream::from_quic_with_prefix(quic_recv, quic_send, prefix)
+            .with_admitted_peer(node.stage_stream_admitted(remote).await);
         let targets = ingress.targets.borrow().clone();
         crate::network::openai::ingress::handle_remote_http_stream(
             node,
             stream,
             targets,
             ingress.affinity,
-            remote,
+            caller,
         )
         .await;
         return Ok(());

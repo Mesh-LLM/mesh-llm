@@ -1,63 +1,62 @@
 ---
 title: "Console Chat"
-description: "Console Chat"
+description: "Check your first response and troubleshoot an empty model list."
 ---
 
 # Console Chat
 
-Use the console before configuring agents or SDKs. It gives the fastest feedback that Mesh is actually serving a model.
+Use the console to test a model before connecting an app or a coding agent.
+If you've already started a node, open [the console](http://localhost:3131)
+on that machine. Otherwise, after [installation](/docs/getting-started/installing-mesh/),
+start a node with a small model and keep the terminal open.
+
+```sh
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
+```
 
 ## Open the console
 
-Start a node, then open:
-
-```text
-http://localhost:3131
-```
-
-The console is local to the machine running Mesh. It shows node status, visible peers, loaded models, and chat.
-
-A healthy `ready_idle` daemon can show an empty model selector. The console and
-management surfaces are ready, but no local, plugin, or remote model route is
-available yet. Load a model, start the configured provider, or wait for a mesh
-route; the empty selector does not by itself mean the daemon failed.
+Open `http://localhost:3131` in your browser. The console shows node status,
+visible peers, loaded models, and chat. If you started Mesh with `--headless`,
+the management API still listens on that port but the web UI is off.
 
 ## Send a first prompt
 
-Use a short prompt first:
+Choose a model in chat and send a short prompt.
 
 ```text
 Say hello in one sentence.
 ```
 
-If this works, the model is loaded and the local routing path is healthy.
+A response confirms that the selected route works. The model can run locally,
+on a peer, or through a plugin.
 
 ## What to check
-
-The console should show:
 
 | Signal | Meaning |
 |---|---|
 | A local node | Mesh is running on this machine. |
-| At least one model | The API has something to route to. |
+| A model in the chat selector | The console has a model you can request. |
 | Chat response | Inference is working end to end. |
-| Peer count | Other machines in the same mesh are visible. |
+| A nonzero peer count | Other nodes in the mesh are visible. |
 
 ## If chat does not respond
 
-Check the API from a terminal:
+List the chat models from a second terminal.
 
 ```sh
-curl -s http://localhost:9337/v1/models | jq '.data[].id'
+curl -fsS http://localhost:9337/v1/models
 ```
 
-If no models are listed and you expected a local model, inspect runtime intents
-or try a smaller model:
+A healthy `ready_idle` node can return an empty `data` array. Load a model
+into the running node, start a configured provider, or wait for a peer to
+offer one. For example, if you started the background service with no model,
+run the following command.
 
 ```sh
-mesh-llm stop
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E2B-it-GGUF:UD-Q4_K_XL
+mesh-llm load unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
-See [Runtime Lifecycle](/docs/configuration/runtime-lifecycle/) for idle, proxying, and
-serving states.
+See [Runtime lifecycle](/docs/configuration/runtime-lifecycle/) for idle,
+proxying, and serving states. The [CLI reference](/docs/reference/cli/) covers
+`--port`, `--console`, and `--headless`.

@@ -22,7 +22,8 @@ from pathlib import Path
 import sys
 
 args = sys.argv[1:]
-assert "--split" in args and "--owner-key" in args and os.environ["MESH_LLM_EPHEMERAL_KEY"] == "1"
+assert "--split" in args and "--owner-key" in args and "MESH_LLM_EPHEMERAL_KEY" not in os.environ
+assert Path(os.environ["MESH_LLM_NODE_KEY_PATH"]).parent.is_dir()
 api = int(args[args.index("--port") + 1])
 console = int(args[args.index("--console") + 1])
 marker = Path(os.environ["FAKE_DIR"]) / "worker-joined"

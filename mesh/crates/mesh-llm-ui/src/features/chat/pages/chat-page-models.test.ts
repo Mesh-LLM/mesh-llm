@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ModelSummary } from '@/features/app-tabs/types'
-import { isChatSelectableModel } from '@/features/chat/pages/chat-page-models'
+import { isChatSelectableModel, resolveChatModel } from '@/features/chat/pages/chat-page-models'
+
+describe('resolveChatModel', () => {
+  const quantAlias = 'org/repo:Q4_K_M'
+  const a = model({ name: 'org/repo:a-Q4_K_M.gguf', quantAlias })
+  const b = model({ name: 'org/repo:b-Q4_K_M.gguf', quantAlias, status: 'offline' })
+
+  it('resolves one filename but never guesses or overrides an exact selection', () => {
+    expect(resolveChatModel(quantAlias, [a])).toBe(a.name)
+    expect(resolveChatModel(quantAlias, [a, b])).toBe(quantAlias)
+    expect(resolveChatModel(quantAlias, [a, model({ name: quantAlias })])).toBe(quantAlias)
+    expect(resolveChatModel('other/repo:Q4_K_M', [a])).toBe('other/repo:Q4_K_M')
+    expect(resolveChatModel('', [a])).toBe('')
+  })
+})
 
 function model(overrides: Partial<ModelSummary> = {}): ModelSummary {
   return {

@@ -140,7 +140,7 @@ export function PluginWebUiRoutePage() {
   const visibleConfigQuery = usePluginWebUiConfigQuery(pluginName, { enabled: metadataQuery.data?.state === 'ready' })
   const configMutation = usePluginWebUiConfigMutation(pluginName)
   const mutateConfigRef = useRef(configMutation.mutateAsync)
-  const mountRef = useRef<HTMLDivElement | null>(null)
+  const [mountElement, setMountElement] = useState<HTMLElement | null>(null)
   const [mountStatus, setMountStatus] = useState<MountStatus>({ kind: 'idle' })
   const [notification, setNotification] = useState<string | null>(null)
   const eligibility = useMemo(
@@ -153,7 +153,13 @@ export function PluginWebUiRoutePage() {
   }, [configMutation.mutateAsync])
 
   useEffect(() => {
-    if (eligibility?.kind !== 'ready' || !metadataQuery.data || !visibleConfigQuery.data) {
+    if (
+      metadataQuery.isError ||
+      eligibility?.kind !== 'ready' ||
+      !metadataQuery.data ||
+      !visibleConfigQuery.data ||
+      !mountElement
+    ) {
       const timeout = window.setTimeout(() => setMountStatus({ kind: 'idle' }), 0)
       return () => window.clearTimeout(timeout)
     }
@@ -168,6 +174,7 @@ export function PluginWebUiRoutePage() {
     const mountPluginPage = async () => {
       const assetUrl = sameOriginAssetUrl(pluginName, metadataQuery.data, eligibility.page.entry_script)
       const module = await importPluginUiBundle(assetUrl)
+      if (cancelled) return
       const host = createMeshPluginUiHost({
         pluginName,
         page: eligibility.page,
@@ -180,16 +187,16 @@ export function PluginWebUiRoutePage() {
         showToast: (toast) => setNotification(toast.description ? `${toast.title}: ${toast.description}` : toast.title)
       })
       const registration = await module.registerMeshPluginUi(host)
+      if (cancelled) return
       assertPluginUiRegistration(registration)
       const mountPage = registration.pages[eligibility.page.id]
-      const element = mountRef.current
 
-      if (!mountPage || !element) {
+      if (!mountPage) {
         setMountStatus({ kind: 'error', message: 'Plugin bundle did not register the requested page.' })
         return
       }
 
-      const handle = await mountPage({ element, host, page: eligibility.page })
+      const handle = await mountPage({ element: mountElement, host, page: eligibility.page })
       assertPluginUiMountHandle(handle)
       cleanup = unmountOnce(handle)
 
@@ -210,7 +217,15 @@ export function PluginWebUiRoutePage() {
       window.clearTimeout(loadingTimeout)
       cleanup?.()
     }
-  }, [eligibility, metadataQuery.data, pluginName, router, visibleConfigQuery.data])
+  }, [
+    eligibility,
+    metadataQuery.data,
+    metadataQuery.isError,
+    mountElement,
+    pluginName,
+    router,
+    visibleConfigQuery.data
+  ])
 
   if (metadataQuery.isPending) {
     return (
@@ -272,7 +287,11 @@ export function PluginWebUiRoutePage() {
           {notification}
         </div>
       ) : null}
-      <section ref={mountRef} className="min-h-0 flex-1 p-5" aria-label={`${eligibility.page.label} plugin host`} />
+      <section
+        ref={setMountElement}
+        className="min-h-0 flex-1 p-5"
+        aria-label={`${eligibility.page.label} plugin host`}
+      />
       {mountStatus.kind === 'mounted' ? (
         <div className="sr-only" aria-live="polite">
           Plugin page mounted

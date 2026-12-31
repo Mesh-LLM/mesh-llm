@@ -103,6 +103,9 @@ fn undersized_start_spec<'a>(
         model_path,
         preindexed_split_package: None,
         model_bytes,
+        local_only: false,
+        source_version: None,
+        recovery: None,
         mmproj_override: None,
         ctx_size_override: None,
         pinned_gpu: None,
@@ -116,6 +119,7 @@ fn undersized_start_spec<'a>(
         parallel_override: None,
         local_source_required: false,
         split_topology_lock: None,
+        return_retry: Default::default(),
         placement: Default::default(),
         planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,
         openai_guardrail_policy: openai_guardrail_policy_handle(

@@ -94,16 +94,20 @@ if (start === -1 || end === -1 || end < start) {
   throw new Error("plugins/index.mdx is missing the release table markers");
 }
 
+const pluginRepoSlug = (repository) =>
+  repository.includes("/") ? repository : `Mesh-LLM/${repository}`;
+
 const rows = [
   "| Installed identifier / release | Pinned GitHub reference |",
   "| --- | --- |",
 ];
 for (const group of plugins.groups) {
   for (const plugin of group.plugins) {
-    const identifier = `[\`${plugin.name}\`](https://github.com/Mesh-LLM/${plugin.repository}#readme)<br />[${plugin.version}](https://github.com/Mesh-LLM/${plugin.repository}/releases/tag/${plugin.version})`;
+    const slug = pluginRepoSlug(plugin.repository);
+    const identifier = `[\`${plugin.name}\`](https://github.com/${slug}#readme)<br />[${plugin.version}](https://github.com/${slug}/releases/tag/${plugin.version})`;
     const reference = plugin.archiveInstall
       ? `[Download archive](#install-a-downloaded-archive)`
-      : `\`Mesh-LLM/${plugin.repository}@${plugin.version}\``;
+      : `\`${slug}@${plugin.version}\``;
     rows.push(`| ${identifier} | ${reference} |`);
   }
 }
@@ -127,15 +131,15 @@ const pluginDirectoryPath = path.join(publicDir, "plugins/index.html");
 const pluginDirectory = readFileSync(pluginDirectoryPath, "utf8");
 const releasesByRepo = new Map(
   plugins.groups.flatMap((group) =>
-    group.plugins.map(({ repository, version }) => [repository, version]),
+    group.plugins.map(({ repository, version }) => [pluginRepoSlug(repository), version]),
   ),
 );
 const syncedDirectory = pluginDirectory.replace(
-  /(href="https:\/\/github\.com\/Mesh-LLM\/([a-z0-9-]+)\/releases\/tag\/)v[0-9.]+(">)(v[0-9.]+) binaries<\/a>/g,
-  (_, url, repository, label) => {
-    const version = releasesByRepo.get(repository);
-    if (!version) throw new Error(`Unexpected release link for ${repository} in the plugin directory`);
-    releasesByRepo.delete(repository);
+  /(href="https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[a-z0-9-]+)\/releases\/tag\/)v[0-9.]+(">)(v[0-9.]+) binaries<\/a>/g,
+  (_, url, slug, label) => {
+    const version = releasesByRepo.get(slug);
+    if (!version) throw new Error(`Unexpected release link for ${slug} in the plugin directory`);
+    releasesByRepo.delete(slug);
     return `${url}${version}${label}${version} binaries</a>`;
   },
 );

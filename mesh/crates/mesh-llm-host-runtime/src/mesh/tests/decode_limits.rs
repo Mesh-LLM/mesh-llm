@@ -10,6 +10,7 @@ use super::{
 use crate::inference::skippy::{StageControlRequest, StageControlResponse, StageStatusFilter};
 use crate::proto::node as wire;
 use iroh::endpoint::{RecvStream, SendStream};
+use mesh_llm_protocol::decode_limit::MAX_MESSAGE_MEMORY;
 use prost::encoding::{WireType, encode_key, encode_varint};
 use skippy_protocol::proto::stage;
 
@@ -106,7 +107,9 @@ async fn a_stage_request_that_takes_too_much_memory_is_refused() {
     for load in [3, 8] {
         let bloated = past_the_limit::<stage::StageTopologyStage>(&[load, 48]);
         let (send, recv) = sent(&to_peer, &to_node, bloated).await;
-        let error = node.handle_stage_control(peer.id(), send, recv).await;
+        let error = node
+            .handle_stage_control(peer.id(), send, recv, false)
+            .await;
         assert!(error.unwrap_err().to_string().contains(REFUSED));
     }
 

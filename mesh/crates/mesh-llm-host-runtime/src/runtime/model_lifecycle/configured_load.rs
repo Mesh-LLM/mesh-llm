@@ -12,16 +12,13 @@ pub(super) struct ConfiguredLoadPlan {
 /// Resolve projector and native sources before capacity admission, preserving CLI device precedence.
 pub(super) async fn prepare(
     ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     model: &plugin::ModelConfigEntry,
     profile: &str,
 ) -> Result<ConfiguredLoadPlan> {
-    let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
-        ctx.config,
-        ctx.options,
-        model,
-    )?;
-    let source_policy_id =
-        local_onnx_policy_id(model, ctx.config.defaults.as_ref(), &spec.model_ref);
+    let spec =
+        crate::runtime::native_model_lifecycle::sources::startup_spec(config, ctx.options, model)?;
+    let source_policy_id = local_onnx_policy_id(model, config.defaults.as_ref(), &spec.model_ref);
     if let Some(model_id) = source_policy_id.as_deref() {
         // Cold retries must restore the pre-accept guard before awaiting
         // resolution, even if the last instance retired the public policy.
@@ -31,7 +28,7 @@ pub(super) async fn prepare(
         let specs = std::slice::from_ref(&spec);
         let mut plans = startup_models::resolve_startup_models(specs, false).await?;
         startup_models::preflight_pinned_startup_models(
-            ctx.config,
+            config,
             specs,
             &mut plans,
             ctx.options.llama_flavor,
@@ -48,8 +45,7 @@ pub(super) async fn prepare(
         }
     })?;
     let mut plan = plans.remove(0);
-    plan.declared_ref =
-        configured_model_id(model, ctx.config.defaults.as_ref(), &plan.resolved_path);
+    plan.declared_ref = configured_model_id(model, config.defaults.as_ref(), &plan.resolved_path);
     Ok(ConfiguredLoadPlan {
         capacity_bytes: capacity_bytes(ctx, &plan),
         plan,
@@ -60,9 +56,11 @@ pub(super) async fn prepare(
 /// The plan holds nothing else: the load keeps its own source and name.
 pub(super) async fn prepare_hardware(
     ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     model: &plugin::ModelConfigEntry,
     source: &Path,
     name: &str,
+    local_only: bool,
 ) -> Result<ConfiguredLoadPlan> {
     // The spec checks the source it is given, and the config may name one this load doesn't open.
     // Such a path must be a regular file, while a source can also be a link or a package.
@@ -71,13 +69,13 @@ pub(super) async fn prepare_hardware(
     if let Some(hardware) = opened.hardware.as_mut() {
         hardware.model_path = None;
     }
-    let mut config = ctx.config.clone();
-    let defaults = config.defaults.as_mut();
+    let mut opened_config = config.clone();
+    let defaults = opened_config.defaults.as_mut();
     if let Some(hardware) = defaults.and_then(|defaults| defaults.hardware.as_mut()) {
         hardware.model_path = None;
     }
     let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
-        &config,
+        &opened_config,
         ctx.options,
         &opened,
     )?;
@@ -86,6 +84,13 @@ pub(super) async fn prepare_hardware(
             let projector_id = format!("{name} multimodal projector");
             startup_models::validate_local_required_source(projector, &projector_id)?;
             Some(projector.canonicalize()?)
+        }
+        Some(projector) if local_only => {
+            anyhow::ensure!(
+                projector.is_file(),
+                "reconciliation requires a local projector for {name}"
+            );
+            Some(projector.to_owned())
         }
         Some(projector) => Some(
             super::configured_row::with_download_sources_of(Some(model), resolve_model(projector))
@@ -100,7 +105,7 @@ pub(super) async fn prepare_hardware(
         ..Default::default()
     };
     startup_models::preflight_pinned_startup_models(
-        ctx.config,
+        config,
         std::slice::from_ref(&spec),
         std::slice::from_mut(&mut plan),
         ctx.options.llama_flavor,
@@ -135,7 +140,7 @@ fn local_onnx_policy_id(
     Some(configured_model_id(model, defaults, &path))
 }
 
-fn configured_model_id(
+pub(super) fn configured_model_id(
     model: &plugin::ModelConfigEntry,
     defaults: Option<&plugin::ModelConfigDefaults>,
     resolved_path: &Path,

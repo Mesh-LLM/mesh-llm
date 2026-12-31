@@ -10,6 +10,8 @@ mod attempt_limit;
 mod platform_probe;
 mod release_fetch;
 
+#[cfg(windows)]
+pub use release_fetch::update_script_left_by;
 pub use release_fetch::{latest_release_version, version_newer};
 
 use platform_probe::{installed_bundle_flavor, preferred_bundle_flavor_for_current_host};
@@ -35,6 +37,14 @@ use release_fetch::{
 /// it without depending on this crate. `mesh-llm-commands` tests that the two
 /// agree.
 pub const SELF_UPDATE_ATTEMPTED_ENV: &str = "MESH_LLM_SELF_UPDATE_ATTEMPTED";
+
+/// Set by the Windows service host on the `serve` it runs. A `serve` that exits
+/// to update itself then exits with [`UPDATE_HANDOFF_EXIT_CODE`], so the host
+/// does not take it for a node that was stopped.
+///
+/// A service host can run a node newer than itself, so neither may change.
+pub const SERVICE_HOST_ENV: &str = "MESH_LLM_SERVICE_HOST";
+pub const UPDATE_HANDOFF_EXIT_CODE: i32 = 75;
 
 /// Set on processes this crate spawns that are not a user action.
 ///
@@ -268,10 +278,14 @@ fn refuse_packaged_update(hint: Option<&str>) -> Result<()> {
 ///
 /// `failed_start` is why this start is about to give up. Such a start checks
 /// at most once an hour, and shows that reason before it updates.
+///
+/// `pinned_runtime` reads the native runtime version the config names, if any:
+/// see [`apply_prepared_update`].
 pub async fn maybe_auto_update(
     options: AutoUpdateOptions,
     failed_start: Option<&anyhow::Error>,
     plugin_gate: impl AsyncFnOnce(&str) -> Result<()>,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<bool> {
     if !auto_update_wanted(options, update_hint()) {
         return Ok(false);
@@ -303,6 +317,7 @@ pub async fn maybe_auto_update(
                 asset_name,
                 target.bundle_flavor,
                 action,
+                pinned_runtime,
             )
             .await
         },
@@ -393,9 +408,13 @@ pub async fn prepare_update_command(
 
 /// Download and install a prepared update. Only failures that could not be
 /// preflighted (the download, staging verification) can fail here.
+///
+/// On Windows the update also removes old native runtimes from the cache. It
+/// keeps the version `pinned_runtime` returns, and all of them on an error.
 pub async fn apply_prepared_update(
     prepared: &PreparedUpdate,
     current_version: &'static str,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<()> {
     let mut console = mesh_llm_events::console_err();
     let target = &prepared.target;
@@ -422,6 +441,7 @@ pub async fn apply_prepared_update(
         asset_name,
         target.bundle_flavor,
         PostInstallAction::ExitAfterInstall,
+        pinned_runtime,
     )
     .await
     {
@@ -585,7 +605,8 @@ async fn apply_release_if_newer(
             // Messages still queued would end with this process.
             let _ = mesh_llm_events::flush_output().await;
             if matches!(outcome, InstallOutcome::HandoffAndExit) {
-                std::process::exit(0);
+                let hosted = std::env::var_os(SERVICE_HOST_ENV).is_some();
+                std::process::exit(if hosted { UPDATE_HANDOFF_EXIT_CODE } else { 0 });
             }
             // Carry the outgoing version across the `exec`. The restarted
             // process reports the upgrade; this one cannot, because `exec`

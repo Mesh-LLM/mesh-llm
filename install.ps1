@@ -43,8 +43,8 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
 # that every icon update is a reviewed change to this script. The digest is
 # the one GitHub's release metadata gives for the asset.
 $TrayRepo = "Mesh-LLM/mesh-llm-tray"
-$TrayVersion = "v0.2.2"
-$TraySha256 = "bda66c35404fd59ed1f7482dfb6d5332b7488a30494ef3943da70ee3bea1ae10"
+$TrayVersion = "v0.4.6"
+$TraySha256 = "b0450c39b9e23471d2b98ca0c1eb548c80a0c1e34b5dafe02ea57bc57ae67b6d"
 $TrayExeName = "mesh-llm-tray.exe"
 $TrayRecordName = "mesh-llm-tray.path"
 
@@ -408,6 +408,74 @@ function Assert-SafeRelativePath {
     return $Path
 }
 
+# The DLLs mesh-llm.exe loads at start that Windows does not have, from the list
+# in the release archive. api-ms-win-* names are not files.
+function Get-MissingDll {
+    param([string]$MeshBinary)
+
+    $list = Join-Path (Split-Path -Parent $MeshBinary) "host-imports.json"
+    if (-not (Test-Path $list -PathType Leaf)) {
+        return
+    }
+    # A 32-bit PowerShell finds the 32-bit DLLs under the name System32.
+    $systemDir = if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        Join-Path $env:SystemRoot "Sysnative"
+    } else {
+        [Environment]::SystemDirectory
+    }
+    (Get-Content $list -Raw | ConvertFrom-Json).imports | Where-Object {
+        $_ -notlike "api-ms-win-*" -and -not (Test-Path (Join-Path $systemDir $_))
+    }
+}
+
+# Fail before anything is replaced when the new mesh-llm.exe cannot run on this
+# PC. Windows ends a program that misses a DLL without printing a word, so every
+# later step would report something else.
+function Assert-MeshBinaryStarts {
+    param([string]$MeshBinary)
+
+    # As in `mesh-llm update`: a check before the install must not be reported as
+    # a run of the new version.
+    $previousHelper = $env:MESH_LLM_INTERNAL_HELPER
+    $env:MESH_LLM_INTERNAL_HELPER = "1"
+    # PowerShell 7 can be set to throw when a program fails. The code is read here.
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        & $MeshBinary --version | Out-Null
+    } catch {
+        throw "Nothing was installed: Windows refused to start mesh-llm.exe from the temporary folder $(Split-Path -Parent $MeshBinary). $($_.Exception.Message)"
+    } finally {
+        $env:MESH_LLM_INTERNAL_HELPER = $previousHelper
+    }
+    if ($LASTEXITCODE -eq 0) {
+        return
+    }
+    $exitCode = "0x{0:X}" -f $LASTEXITCODE
+    $arch = if ((Get-WindowsTarget) -like "aarch64-*") { "arm64" } else { "x64" }
+    $visualCpp = "the Microsoft Visual C++ Redistributable from https://aka.ms/vc14/vc_redist.$arch.exe"
+    switch ($exitCode) {
+        # STATUS_DLL_NOT_FOUND
+        "0xC0000135" {
+            $missing = @(Get-MissingDll -MeshBinary $MeshBinary)
+            $reason = "Windows does not find " + $(if ($missing) { $missing -join ", " } else { "a DLL it needs" })
+            $advice = if ($missing -and -not ($missing -match '^(vcruntime|msvcp)140')) {
+                "This version of Windows may be too old for MeshLLM."
+            } else {
+                "Install $visualCpp, then run this installer again."
+            }
+        }
+        # STATUS_ENTRYPOINT_NOT_FOUND
+        "0xC0000139" {
+            $reason = "a DLL on this PC is too old"
+            $advice = "Install the latest Windows updates and $visualCpp, then run this installer again."
+        }
+        default {
+            throw "Nothing was installed: this mesh-llm.exe does not run on this PC (exit code $exitCode)."
+        }
+    }
+    throw "Nothing was installed: mesh-llm.exe cannot start because $reason (exit code $exitCode). $advice"
+}
+
 function Assert-ProductBundle {
     param([string]$BundleDir)
 
@@ -420,6 +488,7 @@ function Assert-ProductBundle {
         if (-not (Test-Path $legacyHost -PathType Leaf)) {
             throw "legacy release archive did not contain mesh-llm.exe"
         }
+        Assert-MeshBinaryStarts -MeshBinary $legacyHost
         $versionOutput = (& $legacyHost --version 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '^mesh-llm\s+(?<version>\d+\.\d+\.\d+)') {
             throw "cannot verify legacy release version before install: $versionOutput"
@@ -491,6 +560,7 @@ function Assert-ProductBundle {
     if ($actualRuntimeSha256 -ne $runtimeSha256) {
         throw "runtime.sha256 mismatch: expected $runtimeSha256, got $actualRuntimeSha256"
     }
+    Assert-MeshBinaryStarts -MeshBinary $hostSource
 
     return [PSCustomObject]@{
         IsLegacy = $false
@@ -720,24 +790,47 @@ function Add-InstallDirToPath {
         return $false
     }
 
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $parts = @()
-    if ($userPath) {
-        $parts = $userPath -split ";"
-    }
-
-    foreach ($part in $parts) {
-        if ($part.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
-            return $false
+    # Read and write the value as it is stored. [Environment]'s functions
+    # expand %USERPROFILE% and the like, then save the result as plain text.
+    $key = Open-UserEnvironmentKey
+    try {
+        $userPath = $key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        if ($key.GetValueNames() -contains "Path") {
+            $kind = $key.GetValueKind("Path")
         }
-    }
+        # Compare with what Windows reads: it expands variables in this type only.
+        $directories = $userPath
+        if ($kind -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+            $directories = [Environment]::ExpandEnvironmentVariables($userPath)
+        }
+        foreach ($directory in ($directories -split ";")) {
+            if ($directory.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
+                return $false
+            }
+        }
 
-    $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
+        $key.SetValue("Path", $newPath, $kind)
+    } finally {
+        $key.Dispose()
+    }
+    Send-EnvironmentChange
     $env:Path = "$InstallDir;$env:Path"
     Write-Host "Added $InstallDir to your user Path."
     Write-Host "Open a new PowerShell session before running mesh-llm from PATH."
     return $true
+}
+
+function Open-UserEnvironmentKey {
+    return [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+}
+
+# Tell Explorer and other running programs to read the user's variables again,
+# so new terminals get the new Path. Writing the registry does not do it;
+# removing a variable does, even one that does not exist.
+function Send-EnvironmentChange {
+    [Environment]::SetEnvironmentVariable("MESH_LLM_INSTALL_REFRESH", [System.Management.Automation.Language.NullString]::Value, "User")
 }
 
 $ConsoleLauncherName = "mesh-llm-console.ps1"
@@ -979,6 +1072,15 @@ function Install-Tray {
     if ($NoTray) {
         return $null
     }
+    $trayDir = Get-TrayDir
+    $target = Join-Path $trayDir $TrayExeName
+    # Someone can have updated the icon since. That copy stays, and is not
+    # started here: only the pinned build is ever run.
+    if (Test-NewerTray -TrayPath $target) {
+        Write-Host "The MeshLLM icon in $trayDir is newer than $TrayVersion; keeping that copy."
+        Write-TrayRecord -TrayPath (Resolve-Path -LiteralPath $target).ProviderPath
+        return $null
+    }
     $url = "https://github.com/$TrayRepo/releases/download/$TrayVersion/$TrayExeName"
     $download = Join-Path $DownloadDir $TrayExeName
     Write-Host "Downloading $url"
@@ -989,7 +1091,6 @@ function Install-Tray {
         throw "the downloaded icon does not match the SHA-256 pinned for $TrayVersion (got $actual)"
     }
 
-    $trayDir = Get-TrayDir
     New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
     $target = Join-Path (Resolve-Path -LiteralPath $trayDir).ProviderPath $TrayExeName
     # A running icon holds its file open. In an interactive session it is
@@ -1023,6 +1124,19 @@ function Install-Tray {
         Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
     }
     return $target
+}
+
+# Whether the icon in place is newer than the pinned one. Icons before 0.4.6
+# carry no version, which reads as 0.0.0.
+function Test-NewerTray {
+    param([string]$TrayPath)
+
+    if (-not (Test-Path -LiteralPath $TrayPath -PathType Leaf)) {
+        return $false
+    }
+    $file = (Get-Item -LiteralPath $TrayPath).VersionInfo
+    $installed = [version]::new($file.FileMajorPart, $file.FileMinorPart, $file.FileBuildPart)
+    return $installed -gt [version]($TrayVersion.TrimStart('v') -replace '-.*$')
 }
 
 function Set-TrayFileAtomically {

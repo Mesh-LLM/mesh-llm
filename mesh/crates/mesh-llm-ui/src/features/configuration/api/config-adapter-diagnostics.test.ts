@@ -63,7 +63,7 @@ describe('configuration model merge and diagnostics', () => {
               draftModelPath: '/models/draft.gguf',
               flashAttention: 'enabled',
               cacheTypeK: 'q8_0',
-              cacheTypeV: 'q5_1'
+              cacheTypeV: 'q4_0'
             }
           },
           { id: 'assign-2', modelId: 'hf://meshllm/dupe@main:Q4_K_M', nodeId: 'self', containerIdx: 1, ctx: 16384 }
@@ -82,7 +82,7 @@ describe('configuration model merge and diagnostics', () => {
           batch: 512,
           ubatch: 128,
           cache_type_k: 'q8_0',
-          cache_type_v: 'q5_1',
+          cache_type_v: 'q4_0',
           flash_attention: 'enabled'
         },
         hardware: {

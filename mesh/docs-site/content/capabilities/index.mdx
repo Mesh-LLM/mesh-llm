@@ -84,14 +84,17 @@ unload the model.
 
 A model this node is still loading returns `503` with `model_not_ready` and
 `Retry-After: 5`. That covers a request sent while the startup models resolve,
-during a first load or a reload, and `auto` before any model is ready. Retry
+during a first load or a reload, and automatic routing before any model is ready. Retry
 after the stated seconds. A name that is still unknown once the startup models
 resolve returns `404`.
 
 ## Chat completion
 
+With at least one chat model available, send this request to let Mesh choose a
+model. To pick a specific one, replace `mesh` with an ID from `/v1/models`.
+
 ```sh
-curl -s http://localhost:9337/v1/chat/completions -H "Content-Type: application/json" -d '{"model":"unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL","messages":[{"role":"user","content":"Say hello in one sentence."}]}'
+curl -s http://localhost:9337/v1/chat/completions -H "Content-Type: application/json" -d '{"model":"mesh","messages":[{"role":"user","content":"Say hello in one sentence."}]}'
 ```
 
 System One models answer typed questions through
@@ -101,7 +104,8 @@ Chat completion methods do not call either route.
 
 ## Streaming
 
-Clients that support streamed OpenAI-compatible responses can use the same base URL.
+Add `"stream": true` to the chat request to receive server-sent events. With
+`curl`, add `-N` to display chunks as they arrive.
 
 Repeated prompt prefixes are reused automatically when the selected model
 supports them. Responses report reused prompt tokens in

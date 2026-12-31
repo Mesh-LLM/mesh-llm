@@ -266,10 +266,37 @@ fn discard_backup(backup_parent: tempfile::TempDir) {
     let _ = remove_tree(&target);
 }
 
-/// Remove the discarded backups of `plugin_name` an earlier replace could not
-/// delete. Only `+discarded-*` directories holding this plugin's directory
-/// are touched; one that still cannot be removed is left for a later replace.
-fn remove_stale_backups(install_parent: &Path, plugin_name: &str) {
+/// Remove an installed plugin tree that a delete no longer needs. The tree is
+/// moved under a `+discarded-*` parent beside it first, then removed: moving
+/// the whole tree succeeds even when a file inside is held open (on Windows a
+/// running plugin executable), so a refused removal leaves only the locked
+/// files in the discarded tree, which a later delete or replace removes.
+/// `Err` means the tree could not be moved and stays whole where it was.
+pub(crate) fn discard_installed_tree(tree: &Path) -> Result<()> {
+    let name = tree
+        .file_name()
+        .with_context(|| format!("plugin install {} has no name", tree.display()))?;
+    let parent = tree
+        .parent()
+        .with_context(|| format!("plugin install {} has no parent", tree.display()))?;
+    let discard_parent = tempfile::Builder::new()
+        .prefix(DISCARDED_PREFIX)
+        .tempdir_in(parent)
+        .with_context(|| format!("create discard directory in {}", parent.display()))?
+        .keep();
+    if let Err(error) = fs::rename(tree, discard_parent.join(name)) {
+        let _ = fs::remove_dir(&discard_parent);
+        return Err(error).with_context(|| format!("move plugin install {}", tree.display()));
+    }
+    let _ = remove_tree(&discard_parent);
+    Ok(())
+}
+
+/// Remove the discarded trees of `plugin_name` an earlier replace or delete
+/// left behind in `install_parent`. Only `+discarded-*` directories holding
+/// this plugin's directory are touched; one that still cannot be removed is
+/// left for a later call.
+pub(crate) fn remove_stale_backups(install_parent: &Path, plugin_name: &str) {
     let Ok(entries) = fs::read_dir(install_parent) else {
         return;
     };
@@ -343,11 +370,12 @@ fn place_staged_tree(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Remove a tree this module is discarding: a moved source or a partial copy.
-/// A package may hold read-only directories, whose entries cannot be removed,
-/// so when the first attempt fails, the tree's directories are made writable
-/// by their owner and it is tried again. Installed trees are never passed
-/// here, so their modes are not changed.
+/// Remove a tree this module is discarding: a moved source, a partial copy or
+/// a discarded install tree that is already moved aside. A package may hold
+/// read-only directories, whose entries cannot be removed, so when the first
+/// attempt fails, the tree's directories are made writable by their owner and
+/// it is tried again. A tree that is still in place is never passed here, so
+/// its modes are not changed.
 fn remove_tree(path: &Path) -> std::io::Result<()> {
     let Err(error) = fs::remove_dir_all(path) else {
         return Ok(());
@@ -856,6 +884,85 @@ mod tests {
 
         assert_eq!(fs::read(to.join("demo.exe"))?, b"binary 2");
         assert_eq!(entry_names(&install_dir)?, ["demo"]);
+        Ok(())
+    }
+
+    // Windows refuses to delete a running executable, but it accepts moving
+    // the tree it sits in: the delete then leaves only the executable in a
+    // discarded tree, which the next call with the same plugin name removes.
+    #[cfg(windows)]
+    #[test]
+    fn discard_installed_tree_leaves_a_running_executable_in_a_discarded_tree() -> Result<()> {
+        let temp = TempDir::new()?;
+        let install_dir = temp.path().join("installed");
+        let to = install_dir.join("demo");
+        fs::create_dir_all(&to)?;
+        fs::write(to.join("data.txt"), b"keep")?;
+        let system_root = std::env::var_os("SystemRoot").expect("SystemRoot is set on Windows");
+        let exe = to.join("demo.exe");
+        fs::copy(Path::new(&system_root).join(r"System32\PING.EXE"), &exe)?;
+        let mut running = std::process::Command::new(&exe)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()?;
+
+        discard_installed_tree(&to)?;
+
+        assert!(!to.exists(), "the install path is free again");
+        let names = entry_names(&install_dir)?;
+        assert_eq!(names.len(), 1, "{names:?}");
+        let discarded = install_dir.join(&names[0]);
+        assert!(names[0].to_string_lossy().starts_with(DISCARDED_PREFIX));
+        assert!(discarded.join("demo").join("demo.exe").exists());
+
+        running.kill()?;
+        running.wait()?;
+        remove_stale_backups(&install_dir, "demo");
+        assert!(entry_names(&install_dir)?.is_empty());
+        Ok(())
+    }
+
+    // When the tree cannot be moved, e.g. because a file in it is open
+    // without delete sharing, nothing is deleted and the tree stays whole.
+    #[cfg(windows)]
+    #[test]
+    fn discard_installed_tree_keeps_the_install_when_it_cannot_be_moved() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let temp = TempDir::new()?;
+        let install_dir = temp.path().join("installed");
+        let to = install_dir.join("demo");
+        fs::create_dir_all(&to)?;
+        fs::write(to.join("data.txt"), b"keep")?;
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(to.join("data.txt"))?;
+
+        let error = discard_installed_tree(&to).expect_err("the move is refused");
+
+        assert!(
+            error.to_string().contains("move plugin install"),
+            "{error:#}"
+        );
+        assert_eq!(entry_names(&install_dir)?, ["demo"]);
+        assert_eq!(fs::read(to.join("data.txt"))?, b"keep");
+        drop(held);
+        Ok(())
+    }
+
+    #[test]
+    fn discard_installed_tree_removes_the_install_and_its_discard_parent() -> Result<()> {
+        let temp = TempDir::new()?;
+        let install_dir = temp.path().join("installed");
+        let to = install_dir.join("demo");
+        fs::create_dir_all(&to)?;
+        fs::write(to.join("data.txt"), b"keep")?;
+
+        discard_installed_tree(&to)?;
+
+        assert!(!to.exists());
+        assert_eq!(entry_names(&install_dir)?, Vec::<std::ffi::OsString>::new());
         Ok(())
     }
 

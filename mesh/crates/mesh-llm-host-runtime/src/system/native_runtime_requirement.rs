@@ -230,9 +230,21 @@ pub fn cpu_cannot_run_native_runtime(error: &anyhow::Error) -> bool {
         || error
             .downcast_ref::<NativeRuntimeResolutionError>()
             .is_some_and(|error| {
-                let mut candidates = error.candidates.iter();
+                // A CPU-compatible alternative may work after a driver or toolkit install.
+                // Other backends can lack both that toolkit and the same CPU features.
                 error.catalogs.remote_error.is_none()
-                    && candidates.any(|one| one.missing_cpu_features().is_some())
+                    && error
+                        .candidates
+                        .iter()
+                        .any(|one| one.missing_cpu_features().is_some())
+                    && error.candidates.iter().all(|one| {
+                        one.reasons.iter().any(|reason| {
+                            matches!(
+                                reason,
+                                skippy_native_runtime::CandidateRejection::CpuFeaturesMissing { .. }
+                            )
+                        })
+                    })
             })
 }
 

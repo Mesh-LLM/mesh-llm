@@ -35,18 +35,6 @@ pub(crate) fn merge_public_addr_into_advertisement(
     }
 }
 
-pub(crate) fn direct_admission_attestation_hash(
-    release_attestation: Option<&crate::ReleaseBuildAttestation>,
-) -> String {
-    release_attestation
-        .map(|attestation| {
-            attestation
-                .canonical_hash_hex()
-                .unwrap_or_else(|_| "invalid-release-attestation".to_string())
-        })
-        .unwrap_or_else(|| "missing-release-attestation".to_string())
-}
-
 pub(crate) fn signed_policy_matches_owner(
     signed_policy: &crate::SignedMeshGenesisPolicy,
     policy: &crate::MeshGenesisPolicy,
@@ -409,7 +397,6 @@ impl Node {
                 if let Some(ref their_id) = ann.mesh_id {
                     self.set_mesh_id(their_id.clone()).await;
                 }
-                self.merge_remote_demand(&ann.model_demand);
                 self.add_peer(
                     remote_id,
                     ann.addr.clone(),
@@ -641,8 +628,9 @@ impl Node {
         };
         for (attempt, delay_secs) in backoffs.iter().enumerate() {
             tracing::info!(
-                "Join attempt {} failed ({last_err:#}), retrying in {delay_secs}s...",
-                attempt + 1
+                "Join attempt {} failed ({}), retrying in {delay_secs}s...",
+                attempt + 1,
+                crate::network::receipt_audit::printable_error(&last_err)
             );
             tokio::time::sleep(std::time::Duration::from_secs(*delay_secs)).await;
             self.state.lock().await.dead_peers.remove(&addr.id);

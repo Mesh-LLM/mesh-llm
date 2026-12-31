@@ -14,21 +14,25 @@ use crate::inference::consult;
 use crate::mesh;
 use serde_json::{Value, json};
 
+#[cfg(test)]
+mod media_rescue_tests;
+
 // ===========================================================================
 // handle_image — model can't see media, get a caption/transcript
 // ===========================================================================
 
-/// The model received media it can't process (image on text-only model,
-/// audio on non-audio model). Finds a capable peer, gets a text
-/// description, and returns it for injection before tokenization.
+/// The request has media. If the model can't process it (image on text-only
+/// model, audio on non-audio model), finds a capable peer, gets a text
+/// description, and returns it for injection before tokenization. Media the
+/// model can read itself never leaves this node.
 ///
 /// `trigger`: `"images_no_multimodal"` or `"audio_no_support"`
 /// `media_url`: data URL or URL for the media
 /// `user_text`: the user's text alongside the media
 ///
 /// Returns `{"action": "inject", "text": "[Image description: ...]"}` (or
-/// audio context) or `{"action": "none"}` if no capable peer is available or
-/// the consultation fails.
+/// audio context) or `{"action": "none"}` if the model may read the media, no
+/// capable peer is available or the consultation fails.
 pub async fn handle_image(
     node: &mesh::Node,
     trigger: &str,
@@ -38,11 +42,35 @@ pub async fn handle_image(
 ) -> Value {
     tracing::info!("virtual: handle_image trigger={trigger} model={model}");
 
+    if !model_lacks_media(node, trigger, model).await {
+        tracing::info!("virtual: {model} is not known to lack this media, keeping it here");
+        return no_virtual_action();
+    }
+
     match trigger {
         "images_no_multimodal" => handle_image_caption(node, model, media_url, user_text).await,
         "audio_no_support" => handle_audio_rescue(node, model, media_url, user_text).await,
         "video_no_support" => video_not_supported(),
         _ => no_virtual_action(),
+    }
+}
+
+/// Whether this node knows that `model`, which it serves, cannot read the
+/// media behind `trigger`. A model whose capabilities are not known may read
+/// it, so its media is not sent to a peer.
+async fn model_lacks_media(node: &mesh::Node, trigger: &str, model: &str) -> bool {
+    let descriptors = node.served_model_descriptors().await;
+    let Some(capabilities) = descriptors
+        .iter()
+        .find(|d| d.capabilities_known && d.identity.model_name == model)
+        .map(|d| d.capabilities)
+    else {
+        return false;
+    };
+    match trigger {
+        "images_no_multimodal" => !capabilities.supports_vision_runtime(),
+        "audio_no_support" => !capabilities.supports_audio_runtime(),
+        _ => false,
     }
 }
 

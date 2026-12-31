@@ -24,7 +24,7 @@ fn native_rows(config: &MeshConfig) -> impl Iterator<Item = &ModelConfigEntry> {
 
 /// Native rows for `reference`: those spelled exactly like it, or else those
 /// that name the same model another way.
-pub(super) fn rows_for_model<'a>(
+pub(in crate::runtime) fn rows_for_model<'a>(
     config: &'a MeshConfig,
     reference: &str,
 ) -> Result<Vec<&'a ModelConfigEntry>> {

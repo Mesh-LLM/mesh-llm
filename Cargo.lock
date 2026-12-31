@@ -2022,7 +2022,7 @@ dependencies = [
  "ed25519",
  "rand_core 0.10.1",
  "serde",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "signature",
  "subtle",
  "zeroize",
@@ -2294,9 +2294,9 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 
 [[package]]
 name = "flate2"
-version = "1.1.10"
+version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
@@ -3438,6 +3438,7 @@ dependencies = [
  "rustls-cert-file-reader",
  "rustls-cert-reloadable-resolver",
  "rustls-pki-types",
+ "rustls-platform-verifier",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -3975,7 +3976,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-commands",
  "strsim",
  "tempfile",
@@ -4093,6 +4094,7 @@ dependencies = [
  "mesh-llm-skippy-adapter",
  "mesh-llm-system",
  "mesh-llm-tui",
+ "mesh-llm-types",
  "nix 0.31.3",
  "rand 0.10.2",
  "ratatui",
@@ -4102,7 +4104,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "serial_test",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-analytics",
  "skippy-commands",
  "skippy-config",
@@ -4121,6 +4123,7 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "toml_edit 0.25.13+spec-1.1.0",
  "url",
+ "winapi-util",
  "zeroize",
 ]
 
@@ -4255,9 +4258,10 @@ dependencies = [
  "mesh-llm-ui",
  "mesh-native-serving-plugin-host",
  "nostr-sdk",
- "opentelemetry 0.32.0",
+ "opentelemetry",
  "opentelemetry-otlp",
- "opentelemetry_sdk 0.32.1",
+ "opentelemetry_sdk",
+ "process-wrap",
  "prost",
  "rand 0.10.2",
  "regex-lite",
@@ -4271,7 +4275,7 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "serial_test",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-analytics",
  "skippy-api",
  "skippy-cache",
@@ -4330,7 +4334,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -4346,7 +4350,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tempfile",
  "uuid",
  "windows-sys 0.61.2",
@@ -4371,7 +4375,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tracing",
@@ -4395,6 +4399,7 @@ dependencies = [
 name = "mesh-llm-nodejs"
 version = "0.81.0"
 dependencies = [
+ "mesh-llm-client",
  "mesh-llm-sdk",
  "napi",
  "napi-build",
@@ -4404,10 +4409,6 @@ dependencies = [
  "tokio",
  "uuid",
 ]
-
-[[package]]
-name = "mesh-llm-payments"
-version = "0.81.0"
 
 [[package]]
 name = "mesh-llm-plugin"
@@ -4426,7 +4427,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tokio",
  "uuid",
 ]
@@ -4451,11 +4452,13 @@ dependencies = [
  "hex",
  "libc",
  "mesh-llm-build-info",
+ "mesh-llm-config",
  "mesh-llm-skills",
+ "mesh-llm-system",
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tar",
  "tempfile",
  "tokio",
@@ -4473,8 +4476,10 @@ dependencies = [
  "iroh",
  "prost",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
+ "skippy-protocol",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -4487,7 +4492,7 @@ dependencies = [
  "mesh-llm-release-footer",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -4497,7 +4502,7 @@ dependencies = [
  "hex",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -4516,7 +4521,7 @@ version = "0.81.0"
 dependencies = [
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "toml 0.9.12+spec-1.1.0",
  "uuid",
 ]
@@ -4529,7 +4534,6 @@ dependencies = [
  "futures-util",
  "mesh-llm-console-server",
  "mesh-llm-embedded-runtime",
- "mesh-llm-host-runtime",
  "mesh-llm-identity",
  "mesh-llm-plugin-manager",
  "reqwest",
@@ -4537,8 +4541,9 @@ dependencies = [
  "rustls-native-certs",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-runtime-install",
+ "tempfile",
  "tokio",
  "tokio-tungstenite 0.29.0",
 ]
@@ -4563,7 +4568,7 @@ dependencies = [
  "mesh-llm-config",
  "mesh-llm-events",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-api",
  "skippy-config",
  "skippy-hf-hub",
@@ -4598,7 +4603,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-config",
  "skippy-ffi",
  "skippy-gpu-bench",
@@ -4631,6 +4636,7 @@ dependencies = [
  "iroh",
  "tokio",
  "tracing",
+ "webpki-root-certs",
 ]
 
 [[package]]
@@ -4654,11 +4660,14 @@ dependencies = [
 name = "mesh-llm-types"
 version = "0.81.0"
 dependencies = [
+ "anyhow",
+ "base64 0.23.1",
  "hex",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-model-artifact",
+ "skippy-model-ref",
 ]
 
 [[package]]
@@ -4667,10 +4676,6 @@ version = "0.81.0"
 dependencies = [
  "include_dir",
 ]
-
-[[package]]
-name = "mesh-llm-wallet"
-version = "0.81.0"
 
 [[package]]
 name = "mesh-native-serving-plugin-api"
@@ -5673,19 +5678,6 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0142c63252a9e054e68a4c61a5778f7b14f576274d593f8ce883d191a099682"
-dependencies = [
- "futures-core",
- "futures-sink",
- "js-sys",
- "pin-project-lite",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "opentelemetry"
 version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c1f1a6ac9c875a4941e4c7c085b61e8f4daa326de03b4701768c3491a6ad9ee"
@@ -5700,42 +5692,32 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry-http"
-version = "0.32.0"
+version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5683015d09e2df236ef005b17f6f196f0d5f6313c4fa43a7b6a53b52776e4331"
+checksum = "302249bd8ee804789faaa7b5b2cbf79bc61cb864714079c644e3828af5b7e811"
 dependencies = [
  "async-trait",
  "bytes",
  "http",
- "opentelemetry 0.32.0",
+ "opentelemetry",
  "reqwest",
 ]
 
 [[package]]
 name = "opentelemetry-otlp"
-version = "0.32.0"
+version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9966929966d17620d7c316c643ba62631826e10021409357772d5eea84f62c35"
+checksum = "0756af24841e367128ef31c831999937b8b5c5197d47914590d8f4e2e88c2e1a"
 dependencies = [
  "http",
- "opentelemetry 0.32.0",
+ "httpdate",
+ "opentelemetry",
  "opentelemetry-http",
- "opentelemetry-proto 0.32.0",
- "opentelemetry_sdk 0.32.1",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
  "prost",
  "reqwest",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "opentelemetry-proto"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56d658ba1faf63f7b9c492cfbe6e0ec365440a16132d3270c1065f7b33f1b638"
-dependencies = [
- "opentelemetry 0.32.0",
- "opentelemetry_sdk 0.32.1",
- "prost",
 ]
 
 [[package]]
@@ -5746,29 +5728,12 @@ checksum = "d576f5dddc3299341bcd85a04be17b2564844c0c9563214f02d85f2524d1afae"
 dependencies = [
  "base64 0.22.1",
  "const-hex",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "prost",
  "serde",
  "tonic",
  "tonic-prost",
-]
-
-[[package]]
-name = "opentelemetry_sdk"
-version = "0.32.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b59f80e1ac4d5ff7a2db8fb6c80badb7f0f3f858211fba08dd9aaec750894f9"
-dependencies = [
- "futures-channel",
- "futures-executor",
- "futures-util",
- "opentelemetry 0.32.0",
- "percent-encoding",
- "portable-atomic",
- "rand 0.9.5",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -5780,11 +5745,12 @@ dependencies = [
  "futures-channel",
  "futures-executor",
  "futures-util",
- "opentelemetry 0.33.1",
+ "opentelemetry",
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.5",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -7141,7 +7107,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "sse-stream",
  "thiserror 2.0.21",
  "tokio",
@@ -7543,7 +7509,7 @@ dependencies = [
  "num",
  "once_cell",
  "serde",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "zbus",
 ]
 
@@ -7797,9 +7763,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.0"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -7921,7 +7887,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 [[package]]
 name = "skippy-analytics"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7941,28 +7907,38 @@ dependencies = [
 [[package]]
 name = "skippy-ane"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "block2",
  "clap",
  "half",
  "hex",
+ "memmap2",
  "mil_spec",
  "objc2",
  "objc2-core-ml",
  "objc2-foundation",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
+ "skippy-ane-scheduler",
  "syntrop-runtimed-gguf",
  "tempfile",
 ]
 
 [[package]]
+name = "skippy-ane-scheduler"
+version = "0.80.0"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+dependencies = [
+ "skippy-offload",
+]
+
+[[package]]
 name = "skippy-api"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7972,7 +7948,7 @@ dependencies = [
  "same-file",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-cache",
  "skippy-config",
  "skippy-coordinator",
@@ -8002,7 +7978,7 @@ dependencies = [
 [[package]]
 name = "skippy-cache"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "blake3",
@@ -8018,7 +7994,7 @@ dependencies = [
 [[package]]
 name = "skippy-commands"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8055,7 +8031,7 @@ dependencies = [
 [[package]]
 name = "skippy-config"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "serde",
@@ -8066,7 +8042,7 @@ dependencies = [
 [[package]]
 name = "skippy-coordinator"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "skippy-model-artifact",
  "skippy-scheduler",
@@ -8076,7 +8052,7 @@ dependencies = [
 [[package]]
 name = "skippy-events"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde",
  "uuid",
@@ -8085,7 +8061,7 @@ dependencies = [
 [[package]]
 name = "skippy-ffi"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "bindgen",
  "libloading 0.9.0",
@@ -8096,7 +8072,7 @@ dependencies = [
 [[package]]
 name = "skippy-gpu-bench"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde",
  "serde_json",
@@ -8109,7 +8085,7 @@ dependencies = [
 [[package]]
 name = "skippy-guardrails"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde_json",
 ]
@@ -8117,7 +8093,7 @@ dependencies = [
 [[package]]
 name = "skippy-hardware-profile"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "libc",
  "libloading 0.9.0",
@@ -8131,7 +8107,7 @@ dependencies = [
 [[package]]
 name = "skippy-hf-hub"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "base64 0.23.1",
  "bon",
@@ -8148,7 +8124,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -8163,7 +8139,7 @@ dependencies = [
 [[package]]
 name = "skippy-inference-api"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "async-trait",
  "axum",
@@ -8175,7 +8151,7 @@ dependencies = [
  "http-body",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-events",
  "skippy-guardrails",
  "skippy-trace",
@@ -8187,12 +8163,12 @@ dependencies = [
 [[package]]
 name = "skippy-metrics"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 
 [[package]]
 name = "skippy-model"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "clap",
@@ -8201,14 +8177,14 @@ dependencies = [
  "safetensors",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-package-format",
 ]
 
 [[package]]
 name = "skippy-model-artifact"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8220,7 +8196,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-hf"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8233,7 +8209,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-hf-hub",
  "skippy-model-artifact",
  "skippy-model-ref",
@@ -8246,7 +8222,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-package"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8258,7 +8234,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "signal-hook-registry",
  "skippy-hf-hub",
  "skippy-model-hf",
@@ -8272,7 +8248,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-ref"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde",
 ]
@@ -8280,7 +8256,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-resolver"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "serde",
@@ -8292,19 +8268,29 @@ dependencies = [
 [[package]]
 name = "skippy-native-runtime"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "hex",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "skippy-offload"
+version = "0.80.0"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+dependencies = [
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
 name = "skippy-onnx"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8327,11 +8313,12 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-inference-api",
  "skippy-model-artifact",
  "skippy-onnx-protobuf",
  "skippy-runtime",
+ "skippy-scheduler",
  "skippy-serving",
  "tempfile",
  "tokenizers 0.22.2",
@@ -8345,7 +8332,7 @@ dependencies = [
 [[package]]
 name = "skippy-onnx-protobuf"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "protobuf",
  "protobuf-codegen",
@@ -8354,17 +8341,17 @@ dependencies = [
 [[package]]
 name = "skippy-package-format"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
 name = "skippy-protocol"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "prost",
  "prost-build",
@@ -8377,7 +8364,7 @@ dependencies = [
 [[package]]
 name = "skippy-receipt-audit"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "hex",
@@ -8385,7 +8372,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-model-artifact",
  "skippy-model-hf",
  "skippy-model-ref",
@@ -8396,7 +8383,7 @@ dependencies = [
 [[package]]
 name = "skippy-receipts"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8408,13 +8395,13 @@ dependencies = [
  "rand 0.10.2",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
 name = "skippy-runtime"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "crossbeam-queue",
@@ -8422,12 +8409,13 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-ane",
  "skippy-cache",
  "skippy-ffi",
  "skippy-model",
  "skippy-model-ref",
+ "skippy-offload",
  "skippy-package-format",
  "skippy-protocol",
  "tokio",
@@ -8436,7 +8424,7 @@ dependencies = [
 [[package]]
 name = "skippy-runtime-install"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -8447,7 +8435,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-ffi",
  "skippy-hardware-profile",
  "skippy-native-runtime",
@@ -8460,17 +8448,18 @@ dependencies = [
 [[package]]
 name = "skippy-scheduler"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
+ "skippy-ane-scheduler",
+ "skippy-offload",
  "skippy-runtime",
  "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
 name = "skippy-serving"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "ahash",
  "anyhow",
@@ -8482,12 +8471,12 @@ dependencies = [
  "futures-util",
  "hex",
  "libc",
- "opentelemetry-proto 0.33.1",
+ "opentelemetry-proto",
  "rand 0.10.2",
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "skippy-cache",
  "skippy-config",
  "skippy-events",
@@ -8513,7 +8502,7 @@ dependencies = [
 [[package]]
 name = "skippy-subprocess"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -8523,7 +8512,7 @@ dependencies = [
 [[package]]
 name = "skippy-tokenizer"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde",
 ]
@@ -8531,7 +8520,7 @@ dependencies = [
 [[package]]
 name = "skippy-topology"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
  "serde",
  "serde_json",
@@ -8540,14 +8529,14 @@ dependencies = [
 [[package]]
 name = "skippy-trace"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#d572c391bac03f104124f96bc63a3f8933af6add"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
 dependencies = [
- "opentelemetry-proto 0.33.1",
+ "opentelemetry-proto",
  "prost",
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tokio",
  "tonic",
  "uuid",
@@ -9152,9 +9141,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.53.1"
+version = "1.53.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
+checksum = "71d4ce14c2e8c1c0030c05cb4e6f068ba986ae02b4aeb1734df3495471da2154"
 dependencies = [
  "bytes",
  "libc",
@@ -9271,6 +9260,7 @@ dependencies = [
  "futures-util",
  "log",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls",
@@ -10909,7 +10899,7 @@ dependencies = [
  "rand 0.10.2",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -11014,9 +11004,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -11060,9 +11050,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -11243,9 +11233,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant"
-version = "5.15.0"
+version = "5.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1d34c27cc6cdd1f458427519dd6b8612f7b7e3f7b9a0b2355d041dda9869147"
+checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
 dependencies = [
  "endi",
  "enumflags2",
@@ -11271,9 +11261,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
 dependencies = [
  "proc-macro2",
  "quote",

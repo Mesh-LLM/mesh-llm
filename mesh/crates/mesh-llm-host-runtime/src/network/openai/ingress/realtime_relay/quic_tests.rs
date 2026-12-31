@@ -43,6 +43,12 @@ async fn speech_host(port: u16) -> (Node, ModelTargets) {
 /// Accepts one websocket handshake, answers 101, echoes whatever followed the
 /// head in the same connection, and returns the head it received.
 async fn fake_speech_backend() -> (u16, tokio::task::JoinHandle<String>) {
+    speech_backend_with_prefix(b"").await
+}
+
+async fn speech_backend_with_prefix(
+    prefix: &'static [u8],
+) -> (u16, tokio::task::JoinHandle<String>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let backend = tokio::spawn(async move {
@@ -64,6 +70,7 @@ async fn fake_speech_backend() -> (u16, tokio::task::JoinHandle<String>) {
             }
             received.extend_from_slice(&buf[..n]);
         }
+        stream.write_all(prefix).await.unwrap();
         stream
             .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
             .await
@@ -97,7 +104,7 @@ async fn tunnel_from_peer(host: &Node, targets: ModelTargets, opening: &[u8]) ->
         let mut marker = [0];
         recv.read_exact(&mut marker).await.unwrap();
         assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
-        http_tx.send((remote, send, recv)).await.unwrap();
+        http_tx.send((remote.into(), send, recv)).await.unwrap();
         connection
     });
     let connection = tokio::time::timeout(
@@ -165,6 +172,30 @@ async fn a_peer_assigned_session_runs_on_the_local_model_with_its_early_frames()
 }
 
 #[tokio::test]
+async fn realtime_upgrade_keeps_the_nonce_after_early_hints() {
+    use super::super::local_response_headers_tests::{NONCE_HEADER, ORIGIN_HEADER, values};
+
+    let (port, backend) = speech_backend_with_prefix(b"HTTP/1.1 103 Early Hints\r\n\r\n").await;
+    let (host, targets) = speech_host(port).await;
+    let response = tunnel_from_peer(&host, targets, &opening(MODEL)).await;
+    let request = backend.await.unwrap();
+    host.close_endpoint().await;
+
+    let nonce = values(&request, NONCE_HEADER);
+    assert_eq!(nonce.len(), 1, "{request}");
+    assert_eq!(values(&request, ORIGIN_HEADER), ["frontend"]);
+    let heads = response
+        .strip_suffix(b"\x82\x05early")
+        .expect("first frame");
+    let heads = std::str::from_utf8(heads).unwrap();
+    let (hints, upgrade) = heads.split_once("\r\n\r\n").unwrap();
+    assert!(hints.starts_with("HTTP/1.1 103"), "{heads}");
+    assert!(upgrade.starts_with("HTTP/1.1 101"), "{heads}");
+    assert_eq!(values(upgrade, NONCE_HEADER), nonce, "{heads}");
+    assert_eq!(values(upgrade, ORIGIN_HEADER), ["frontend"], "{heads}");
+}
+
+#[tokio::test]
 async fn a_public_alias_is_forwarded_as_the_resolved_model_through_quic() {
     const PUBLIC: &str = "speech/whisper:live";
     let (port, backend) = fake_speech_backend().await;
@@ -181,6 +212,7 @@ async fn a_public_alias_is_forwarded_as_the_resolved_model_through_quic() {
     let opening = super::upgrade_request(
         &opening("speech%2Fwhisper%3Alive&intent=transcription&x=a%20b"),
         &resolved,
+        true,
     );
     let response = tunnel_from_peer(&host, targets, &opening).await;
     assert!(response.starts_with(b"HTTP/1.1 101"));

@@ -135,6 +135,27 @@ async fn stalled_request_bodies_fail_after_the_body_read_deadline() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn stalled_continue_writes_expire_for_both_body_framings() {
+    for framing in ["Content-Length: 10", "Transfer-Encoding: chunked"] {
+        let (mut client, mut server) = tokio::io::duplex(256);
+        // Exhaust only the response direction while the headers can still arrive.
+        server.write_all(&[0; 256]).await.unwrap();
+        let head = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n{framing}\r\nExpect: 100-continue\r\n\r\n"
+        );
+        client.write_all(head.as_bytes()).await.unwrap();
+        let error = tokio::time::timeout(
+            HTTP_BODY_READ_GRACE * 2,
+            read_http_request_with_limits(&mut server, HTTP_READ_LIMITS, None),
+        )
+        .await
+        .expect("the interim write must time out")
+        .unwrap_err();
+        assert_eq!(error.to_string(), "timed out writing HTTP 100 Continue");
+    }
+}
+
 #[test]
 fn body_read_deadline_grows_with_the_bytes_received() {
     let started = tokio::time::Instant::now();
@@ -739,6 +760,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         path: "/v1/chat/completions".to_string(),
         client_path: "/v1/chat/completions".to_string(),
         request_id: RequestId::default(),
+        client_nonce: ClientNonce::mint(),
         body_json: Some(body),
         body_json_attempted: true,
         body_bytes: Some(body_bytes),
@@ -1280,6 +1302,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             path: "/v1/chat/completions".to_string(),
             client_path: "/v1/chat/completions".to_string(),
             request_id: RequestId::default(),
+            client_nonce: ClientNonce::mint(),
             body_json: None,
             body_json_attempted: false,
             body_bytes: None,
@@ -1333,6 +1356,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         path: path.into(),
         client_path: path.into(),
         request_id: RequestId::default(),
+        client_nonce: ClientNonce::mint(),
         body_json: None,
         body_json_attempted: true,
         body_bytes: body.map(ToOwned::to_owned),
@@ -1552,6 +1576,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -1678,4 +1703,19 @@ async fn supported_websocket_upgrades_keep_bytes_after_the_head() {
         "{:?}",
         String::from_utf8_lossy(&other.raw)
     );
+}
+
+#[test]
+fn loopback_accepts_docker_bridge_and_rejects_duplicate_authorities() {
+    let ip = std::net::Ipv4Addr::LOCALHOST.into();
+    assert!(trusted_openai_headers(
+        ip,
+        b"GET /v1/models HTTP/1.1\r\nHost: host.docker.internal:9337\r\n\r\n"
+    ));
+    for extra in ["Host: example.org", "Origin: https://example.org"] {
+        let raw = format!(
+            "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n{extra}\r\n\r\n"
+        );
+        assert!(!trusted_openai_headers(ip, raw.as_bytes()));
+    }
 }

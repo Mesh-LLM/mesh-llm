@@ -6,8 +6,8 @@ use super::common::{
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
     ParsedResponseHeaders, REQUEST_ID_HEADER, RESPONSE_BODY_IDLE_TIMEOUT, ResponseProbe,
-    append_capsule_nonce_headers, insert_header_before_body, peer_response_header_value,
-    read_response_chunk_with_timeout, remove_existing_header, try_parse_response_headers,
+    insert_header_before_body, peer_response_header_value, read_response_chunk_with_timeout,
+    remove_existing_header, try_parse_response_headers,
 };
 use super::raw_stream_inspector::BodyFraming;
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
@@ -72,10 +72,6 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
             None
         };
     };
-    // The upstream frontend echoes the capsule nonce on its error responses too;
-    // rebuilding the header from scratch would drop it, so re-append whatever the
-    // upstream sent. This keeps the nonce contract intact even when a llama.cpp
-    // error body is remapped into an OpenAI-shaped one.
     let mut header = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         status_code,
@@ -83,11 +79,6 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
         mapped_body.len()
     );
     if let Some(parsed) = &upstream {
-        append_capsule_nonce_headers(
-            &mut header,
-            parsed.client_nonce.as_deref(),
-            parsed.nonce_origin.as_deref(),
-        );
         parsed.served_model.append_to(&mut header);
     }
     // A gateway cools the target down for this long, and a client waits for it.
@@ -100,7 +91,7 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     Some(response)
 }
 
-fn oversized_error_http_response(status_code: u16, response_headers: &str) -> Vec<u8> {
+fn oversized_error_http_response(status_code: u16) -> Vec<u8> {
     let body = serde_json::json!({
         "error": {
             "message": "upstream error response exceeded proxy limit",
@@ -111,7 +102,7 @@ fn oversized_error_http_response(status_code: u16, response_headers: &str) -> Ve
     })
     .to_string();
     format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{response_headers}Connection: close\r\n\r\n{}",
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         status_code,
         reason_phrase(status_code),
         body.len(),
@@ -258,7 +249,7 @@ pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncR
             MAX_ERROR_RESPONSE_BYTES,
             status_code
         );
-        oversized_error_http_response(status_code, tcp_stream.response_headers())
+        oversized_error_http_response(status_code)
     } else if cut && tcp_stream.is_mesh_peer() {
         cut_error_for_mesh_peer(buffered, header_end)
     } else {
@@ -629,37 +620,6 @@ mod tests {
     }
 
     #[test]
-    fn test_remap_error_http_response_preserves_upstream_nonce_headers() {
-        let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
-        let origin_header = skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
-        let upstream = format!(
-            "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n{nonce_header}: 11111111-1111-4111-8111-111111111111\r\n{origin_header}: frontend\r\nContent-Length: 52\r\n\r\n{{\"type\":\"not_found_error\",\"message\":\"model missing\"}}"
-        );
-        let upstream = upstream.into_bytes();
-        let header_end = upstream
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .map(|idx| idx + 4)
-            .unwrap();
-        let remapped = remap_error_http_response(404, header_end, &upstream)
-            .expect("llama error should be remapped");
-        let remapped_text = String::from_utf8(remapped).unwrap();
-
-        assert!(
-            remapped_text.contains(&format!(
-                "{nonce_header}: 11111111-1111-4111-8111-111111111111\r\n"
-            )),
-            "the upstream-echoed nonce must survive an error remap: {remapped_text}"
-        );
-        assert!(
-            remapped_text.contains(&format!("{origin_header}: frontend\r\n")),
-            "the upstream-echoed origin marker must survive an error remap: {remapped_text}"
-        );
-        // The body is still remapped to the OpenAI shape.
-        assert!(remapped_text.contains("\"code\":\"model_not_found\""));
-    }
-
-    #[test]
     fn test_remap_error_http_response_keeps_a_negotiation_refusal_a_client_error() {
         // A task provider answers `406` when the caller asked for a body the
         // route cannot produce. The status is forwarded untouched, but the
@@ -722,8 +682,6 @@ mod tests {
                     status_code: 200,
                     content_length: Some(body.len()),
                     content_type: Some("application/json".to_owned()),
-                    client_nonce: None,
-                    nonce_origin: None,
                     served_model: Default::default(),
                 },
                 ResponseRetryPolicy::next_target_available(false),
@@ -783,8 +741,6 @@ mod tests {
                     status_code: 200,
                     content_length: Some(body.len()),
                     content_type: Some("application/json".to_owned()),
-                    client_nonce: None,
-                    nonce_origin: None,
                     served_model: Default::default(),
                 },
                 ResponseRetryPolicy::next_target_available(false),
@@ -852,8 +808,6 @@ mod tests {
                     status_code: 200,
                     content_length: None,
                     content_type: Some(content_type_owned),
-                    client_nonce: None,
-                    nonce_origin: None,
                     served_model: Default::default(),
                 },
                 ResponseRetryPolicy::next_target_available(false),
@@ -970,8 +924,6 @@ mod tests {
             content_length: Some(body.len()),
             content_type: Some("application/json".to_owned()),
             chunked: false,
-            client_nonce: None,
-            nonce_origin: None,
             served_model: Default::default(),
         };
         let probe_for = |header: &str| ResponseProbe {
@@ -992,8 +944,6 @@ mod tests {
             content_length: parsed.content_length,
             content_type: parsed.content_type.clone(),
             chunked: parsed.chunked,
-            client_nonce: None,
-            nonce_origin: None,
             served_model: Default::default(),
         };
         let task = tokio::spawn(async move {
@@ -1209,8 +1159,6 @@ mod tests {
                     status_code: 200,
                     content_length,
                     content_type: Some("text/event-stream".to_owned()),
-                    client_nonce: None,
-                    nonce_origin: None,
                     served_model: Default::default(),
                 },
                 ResponseRetryPolicy::next_target_available(false),
@@ -1417,8 +1365,6 @@ mod tests {
                     status_code: 200,
                     content_length: Some(body.len()),
                     content_type: Some("application/json; charset=utf-8".to_owned()),
-                    client_nonce: None,
-                    nonce_origin: None,
                     served_model: Default::default(),
                 },
                 ResponseRetryPolicy::next_target_available(false),
@@ -1517,8 +1463,6 @@ mod tests {
             content_length: Some(body.len()),
             content_type: Some("application/json".to_owned()),
             chunked: false,
-            client_nonce: None,
-            nonce_origin: None,
             served_model: Default::default(),
         };
         let probe = ResponseProbe {

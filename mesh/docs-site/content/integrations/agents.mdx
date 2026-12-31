@@ -5,7 +5,13 @@ description: "Coding agents"
 
 # Coding agents
 
-Use the console first. Once chat works at `http://localhost:3131`, connect an agent to the same local Mesh API.
+Install the agent you want to use and check that chat works in the
+[console](http://localhost:3131). The launchers configure the agent to use
+Mesh. For example, if you have Goose installed, run this in a second terminal.
+
+```sh
+mesh-llm goose
+```
 
 ## Console model choice
 
@@ -21,12 +27,6 @@ http://localhost:9337/v1
 
 If an agent asks for an API key, use any placeholder value such as `dummy`.
 
-## Recommended first agent
-
-```sh
-mesh-llm goose
-```
-
 ## Other launchers
 
 ```sh
@@ -41,9 +41,21 @@ mesh-llm opencode --host 127.0.0.1:9337
 mesh-llm pi --host 127.0.0.1:9337
 ```
 
-The built-in launchers point the agent at Mesh for you. If `--model` is omitted, Mesh chooses from models available on the local mesh.
+Pass `--model` with the ID of a model that supports tool calls. Without
+`--model`, the launcher prefers the first listed name containing `code` or
+`qwen`, ignoring case. Otherwise it uses the first listed model. This name
+match doesn't verify tool support.
 
-If nothing listens on the port, the launcher starts a background client node (`mesh-llm client --auto`). Put joining flags before the launcher name to choose how that node joins, for example `mesh-llm --mesh-discovery-mode mdns goose` or `mesh-llm --join-file ~/.mesh-llm/invite.token goose`.
+A launcher reuses a running local node and keeps that node's settings. If it
+can't reach the local API, it starts a background client with
+`mesh-llm client --auto`, which uses public discovery by default. OpenCode and
+Pi only start a client for a loopback HTTP target. For a remote `--host`, the
+remote API must already be running.
+
+Put joining options and `--config` before the launcher name. For example,
+`mesh-llm --join-file ~/.mesh-llm/invite.token goose` uses that invitation
+when starting a new node. A discovery name such as `--discover=office`
+uses [public discovery](/docs/meshes/).
 
 `mesh-llm goose` and `mesh-llm claude` also give the agent Mesh's MCP tools from the node's console. If the node runs its console on another port than 3131, pass the same port with `--console`.
 
@@ -55,7 +67,7 @@ For tools without a Mesh launcher, configure an OpenAI-compatible provider:
 |---|---|
 | Base URL | `http://localhost:9337/v1` |
 | API key | `dummy` |
-| Model | Any id from `/v1/models` |
+| Model | A tool-capable model ID from `/v1/models` |
 
 List model ids:
 
@@ -65,10 +77,7 @@ curl -s http://localhost:9337/v1/models | jq '.data[].id'
 
 ## If the agent fails
 
-Confirm console chat still works, then check the API:
-
-```sh
-curl -s http://localhost:9337/v1/models | jq '.data[].id'
-```
-
-If no models are listed, restart the serving node with a model that fits this machine.
+Check that the agent executable is installed and the API lists the requested
+model. An empty list can mean the node is idle. Load a model on a serving
+node or check that a serving peer is connected. See
+[troubleshooting](/docs/help/troubleshooting/) and the [CLI reference](/docs/reference/cli/).

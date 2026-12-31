@@ -5,7 +5,6 @@ edition = "2024"
 license.workspace = true
 description = "Host system inspection and update helpers for mesh-llm"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 
 [dependencies]
 skippy-config = { workspace = true }
@@ -54,6 +53,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
@@ -61,3 +61,10 @@ serial_test = "4"
 skippy-runtime = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Registering a window class in the process lifetime tests.
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
+
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
+[lints]

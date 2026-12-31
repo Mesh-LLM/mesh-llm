@@ -16,6 +16,17 @@ pub use mesh_llm_host_runtime::sdk::{
 };
 pub use mesh_llm_host_runtime::sdk::{start_embedded_node, start_embedded_serve};
 
+pub mod models {
+    pub use mesh_llm_host_runtime::models::discovery::{
+        MeshModel, MeshModelAvailability, MeshModelKind, MeshModelPage, MeshModelProvider,
+        MeshModelQuery, ModelWorkloadClass,
+    };
+}
+
+pub mod plugin {
+    pub use mesh_llm_host_runtime::plugin::run_plugin_process;
+}
+
 pub mod config {
     pub use mesh_llm_host_runtime::sdk::config::*;
 }

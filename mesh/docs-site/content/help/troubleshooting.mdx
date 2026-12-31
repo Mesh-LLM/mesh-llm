@@ -5,30 +5,39 @@ description: "Troubleshooting"
 
 # Troubleshooting
 
-Start with these checks before changing configuration.
+The shell examples use `curl` and `jq` with the default console port
+(`3131`) and inference port (`9337`). Substitute your ports if you changed
+`--console` or `--port`.
 
 ## Report a problem
 
-Use `mesh-llm doctor` when you need local status, runtime diagnostics, or logs for a bug report. It is for troubleshooting, not the normal install flow.
-
-Capture a doctor archive:
+Check which native runtime Mesh can use on this machine.
 
 ```sh
 mesh-llm doctor
 ```
 
-Open a [new GitHub issue](https://github.com/Mesh-LLM/mesh-llm/issues/new) and attach the archive created by `mesh-llm doctor`. Include the command you ran, your OS, GPU/backend flavor, model ref, your discovery mode and admission policy, and what you expected to happen.
+To save the report, run `mesh-llm doctor --json > mesh-doctor.json`.
+For split and network problems on a running node, use the
+[additional diagnostics](/docs/reference/cli/#doctor).
+
+In a [new GitHub issue](https://github.com/Mesh-LLM/mesh-llm/issues/new),
+describe the command, OS, GPU, model, discovery mode, admission policy and
+expected behavior. Review any output you share and remove sensitive details
+such as invite tokens and personal file paths.
 
 ## Is Mesh running?
 
 ```sh
-curl -s http://localhost:3131/api/status | jq .
+curl -fsS http://localhost:3131/api/status | jq .
 ```
 
-If this fails, start a node:
+If the console is unreachable, check the port and the startup logs.
+`--local-model-only` skips the console and management API. If no node is
+running, start one without public discovery.
 
 ```sh
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E2B-it-GGUF:UD-Q4_K_XL
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
 ## Runtime lifecycle
@@ -36,9 +45,9 @@ mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E2B-it-GGUF:UD-Q4_K_XL
 Inspect the daemon, desired intents, and activity admission separately:
 
 ```sh
-curl -s http://localhost:3131/api/status | jq '.runtime'
-curl -s http://localhost:3131/api/runtime/intents | jq .
-curl -s http://localhost:3131/api/runtime/activity | jq .
+curl -fsS http://localhost:3131/api/status | jq '.runtime'
+curl -fsS http://localhost:3131/api/runtime/intents | jq .
+curl -fsS http://localhost:3131/api/runtime/activity | jq .
 ```
 
 - `ready_idle` is healthy: listeners are ready and no route exists yet.
@@ -63,26 +72,43 @@ deliberately before treating either result as unexpected.
 ## Is a model available?
 
 ```sh
-curl -s http://localhost:9337/v1/models | jq '.data[].id'
+curl -fsS http://localhost:9337/v1/models | jq '.data[].id'
 ```
 
 An empty list is valid on a healthy idle daemon. If you expected a model,
-inspect intents and daemon state. For a local load failure, try a smaller model:
+inspect intents and daemon state. If a local model is too large, ask the
+running node to load a smaller one.
 
 ```sh
-mesh-llm stop
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E2B-it-GGUF:UD-Q4_K_XL
+mesh-llm load unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
 If you expected an external endpoint, check both layers:
 
 ```sh
 mesh-llm plugins info openai-endpoint
-curl -s http://127.0.0.1:8000/v1/models | jq .
+curl -fsS http://127.0.0.1:8000/v1/models | jq .
 ```
 
 A healthy plugin process does not guarantee its configured inference endpoint
 is reachable or healthy.
+
+## Is a split stuck on standby?
+
+`/api/status` only counts active warnings. Read their text on the waiting node
+and on the coordinator it names:
+
+```sh
+curl -sN --max-time 2 http://localhost:3131/api/runtime/events/v1 |
+  sed -n 's/^data: //p' | head -n 1 |
+  jq '.state.node.diagnostics.active_warnings'
+```
+
+- `split_start_failed`: the split start stopped on this node. The summary
+  carries the error. Fix it, then restart `mesh-llm` there.
+- `split_standby_stalled`: the split made no progress on this node for 40
+  minutes and the coordinator named in the summary is not serving the model.
+- `null` or `[]`: this node has no active warning.
 
 ## Is the console reachable?
 
@@ -104,21 +130,47 @@ If you are developing from source, use the repository cleanup commands in the te
 
 ## Agent fails but console works
 
-List models and pass one explicitly:
+List the available models and pass the exact ID of a model that supports
+tool calls to the launcher. Replace `MODEL_ID` with the ID you chose.
 
 ```sh
-mesh-llm goose
+curl -fsS http://localhost:9337/v1/models | jq -r '.data[].id'
+mesh-llm goose --model 'MODEL_ID'
 ```
+
+## A second machine doesn't join the split
+
+On the waiting machine, replace `MODEL_REF` with the value you passed to
+`serve --model`.
+
+```sh
+mesh-llm doctor split --model-ref 'MODEL_REF'
+```
+
+The report lists each node it leaves out and why:
+
+- **No other node is listed**: the two machines don't see each other. Check that
+  the second one uses this machine's current invite token, or the same
+  `--discover` name. `mesh-llm doctor network` shows how this machine can be
+  reached.
+- **`missing_model_interest`**: the second machine serves another model or none.
+  Start it with the same `--model`. For a local GGUF, both machines need the same
+  file.
+- **`missing_vram`**: it offers no memory. Without a GPU, start it with
+  `--max-vram <GB>`.
 
 ## Public mesh connection issues
 
-For first-run testing, follow the [Quickstart](/docs/getting-started/). To use named public discovery:
+For first-run testing, follow the [Quickstart](/docs/getting-started/). To try
+named public discovery, choose a name in place of `my-mesh`.
 
 ```sh
 mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E2B-it-GGUF:UD-Q4_K_XL
 ```
 
-Then move back to `mesh-llm serve --auto` once the local install and model path work.
+Named discovery publishes discovery information publicly. A shared name
+doesn't restrict membership. Stop the foreground node before switching to
+`mesh-llm serve --auto` to join the best discovered public mesh.
 
 For a full decision guide, see
 [Runtime Lifecycle](/docs/configuration/runtime-lifecycle/).

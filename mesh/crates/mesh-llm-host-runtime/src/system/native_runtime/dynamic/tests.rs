@@ -228,12 +228,12 @@ fn linux_host_profile(glibc_version: Option<&str>) -> HostRuntimeProfile {
         arch: "x86_64".to_string(),
         target_triple: None,
         glibc_version: glibc_version.map(ToString::to_string),
-        cpu_features: None,
         available_flavors: BTreeSet::from([NativeRuntimeBackendKind::Cpu]),
         gpus: Vec::new(),
         cuda: None,
         rocm: None,
         vulkan: None,
+        cpu_features: None,
     }
 }
 
