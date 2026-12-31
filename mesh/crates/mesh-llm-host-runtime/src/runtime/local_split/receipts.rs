@@ -103,8 +103,6 @@ fn all_local_stages_receipts(
         .into_iter()
         .fold(stage0, |acc, stage| match (acc, stage) {
             (RuntimeReceipts::None, _) | (_, RuntimeReceipts::None) => RuntimeReceipts::None,
-            (RuntimeReceipts::NotForCachedPrefixes, _)
-            | (_, RuntimeReceipts::NotForCachedPrefixes) => RuntimeReceipts::NotForCachedPrefixes,
             (RuntimeReceipts::EveryTurn, RuntimeReceipts::EveryTurn) => RuntimeReceipts::EveryTurn,
         })
 }
@@ -113,15 +111,8 @@ fn stage_status_receipts(
     status: Option<&crate::inference::skippy::StageStatusSnapshot>,
 ) -> RuntimeReceipts {
     match status {
-        Some(status) if !status.issues_receipts => RuntimeReceipts::None,
-        // Fail closed when the downstream stage has no verified recurrence
-        // status (`None`), so a hybrid split with recurrent layers on a later
-        // stage cannot advertise `EveryTurn`.
-        Some(status) if status.receipts_keep_recurrent_state == Some(false) => {
-            RuntimeReceipts::EveryTurn
-        }
-        Some(_) => RuntimeReceipts::NotForCachedPrefixes,
-        None => RuntimeReceipts::None,
+        Some(status) if status.issues_receipts => RuntimeReceipts::EveryTurn,
+        _ => RuntimeReceipts::None,
     }
 }
 
@@ -192,27 +183,17 @@ mod tests {
             split_receipts_advertisement(true, EVERY, 0, "local-gguf/sha256-abc"),
             Err(NoReceipts::NoPublicModel)
         );
-        // a hybrid stage 0 gives a turn that continues a cached prefix no
-        // receipt, which a peer that advertises receipts is struck for
-        assert_eq!(
-            split_receipts_advertisement(true, RuntimeReceipts::NotForCachedPrefixes, 0, PUBLIC),
-            Err(NoReceipts::RecurrentState)
-        );
-        // a local downstream stage without receipts or with recurrent state
-        // downgrades the whole split even when stage 0 reports EveryTurn
+        // a local downstream stage without receipts downgrades the whole split
+        // even when stage 0 reports EveryTurn
         assert_eq!(
             all_local_stages_receipts(EVERY, [EVERY, RuntimeReceipts::None]),
             RuntimeReceipts::None
-        );
-        assert_eq!(
-            all_local_stages_receipts(EVERY, [RuntimeReceipts::NotForCachedPrefixes]),
-            RuntimeReceipts::NotForCachedPrefixes
         );
         assert_eq!(all_local_stages_receipts(EVERY, [EVERY]), EVERY);
     }
 
     #[test]
-    fn stage_status_without_verified_recurrence_never_counts_as_every_turn() {
+    fn stage_status_maps_issues_receipts_to_every_turn() {
         use crate::inference::skippy::StageStopRequest;
         let base = super::super::test_support::test_stage_status_from_stop(&StageStopRequest {
             topology_id: "t".into(),
@@ -224,25 +205,10 @@ mod tests {
         assert_eq!(stage_status_receipts(None), RuntimeReceipts::None);
         assert_eq!(stage_status_receipts(Some(&base)), RuntimeReceipts::None);
 
-        let mut unverified = base.clone();
-        unverified.issues_receipts = true;
-        unverified.receipts_keep_recurrent_state = None;
+        let mut receipted = base;
+        receipted.issues_receipts = true;
         assert_eq!(
-            stage_status_receipts(Some(&unverified)),
-            RuntimeReceipts::NotForCachedPrefixes
-        );
-
-        let mut recurrent = unverified.clone();
-        recurrent.receipts_keep_recurrent_state = Some(true);
-        assert_eq!(
-            stage_status_receipts(Some(&recurrent)),
-            RuntimeReceipts::NotForCachedPrefixes
-        );
-
-        let mut verified_non_recurrent = unverified;
-        verified_non_recurrent.receipts_keep_recurrent_state = Some(false);
-        assert_eq!(
-            stage_status_receipts(Some(&verified_non_recurrent)),
+            stage_status_receipts(Some(&receipted)),
             RuntimeReceipts::EveryTurn
         );
     }

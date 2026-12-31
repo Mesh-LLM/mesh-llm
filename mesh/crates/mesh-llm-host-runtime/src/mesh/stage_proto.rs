@@ -143,7 +143,6 @@ pub(crate) fn stage_snapshot_from_runtime_status(
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -844,7 +843,6 @@ pub(super) fn stage_control_unavailable_response(
                 dflash_context_window: None,
                 dflash_feature_encodings: Vec::new(),
                 issues_receipts: false,
-                receipts_keep_recurrent_state: None,
             }
         }
         crate::inference::skippy::StageControlRequest::Status(_) => {
@@ -932,7 +930,6 @@ pub(crate) fn stage_status_from_load(
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1312,7 +1309,6 @@ pub(super) fn stage_status_from_proto(
             .unwrap_or_default(),
         dflash_target_layers: status.dflash_draft.map(|draft| draft.target_layers),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     })
 }
 
