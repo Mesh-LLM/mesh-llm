@@ -33,6 +33,7 @@ built-in runtime default.
 | `MESH_LLM_LIFECYCLE_LOG_PARSER` | Overrides `runtime.lifecycle_log_parser`; accepts `auto`, `enabled`, or `disabled` |
 | `MESH_LLM_NO_UPDATE_CHECK` | Overrides `updates.check`; `1` turns the release checks off, `0` on |
 | `MESH_LLM_DNS_FALLBACK` | Overrides `network.dns_fallback`; accepts `never`, `if-system-empty`, or `deferred` |
+| `MESH_LLM_NO_PORT_MAPPING` | Overrides `network.port_mapping`; `1` turns port mapping off, `0` on |
 | `MESH_LLM_NO_RUNTIME_DOWNLOAD` | Overrides `runtime.native_runtime.download`; `1` turns runtime downloads at startup off, `0` on |
 | `MESH_LLM_JOIN` | Join token for a published or unpublished mesh; equivalent to one `--join` |
 | `MESH_LLM_OPENAI_ALLOWED_HOSTS` | Additional exact Host values for the loopback OpenAI listener, separated by commas. Include the port if the proxy sends one. Localhost, loopback IPs and host.docker.internal work by default. |
@@ -78,18 +79,18 @@ merges request-time, only for absent or null request fields (see
 Validation runs on load and on `mesh-llm config validate`; an invalid file
 produces a clear startup error rather than a partial start.
 
-## Group 2: node identity, mesh admission, owner control, telemetry, logging, runtime lifecycle
+## Group 2: node identity, mesh admission, telemetry, logging, runtime lifecycle
 
 | Key path | Type | Allowed values / default (`auto`) | `[defaults]` / `[[models]]` | Restart | Status | CLI equivalent |
 |---|---|---|---|---|---|---|
 | `gpu.assignment` | enum | `auto` (default), `pinned` | node-level | process restart | wired | none |
 | `gpu.parallel` | integer | optional total parallel slot count; unset lets the runtime choose (currently 4; an integrated GPU outside macOS may get fewer, to keep up to 4096 tokens of context in each); a set value is kept | node-level | process restart | wired | `--parallel` |
 | `gpu.host_ram_offload` | boolean | `false` (default), `true`: lets the local fit and auto-join count system RAM on a GPU host; the advertised capacity never includes RAM | node-level | process restart | wired | none |
-| `mesh_requirements.min_node_version`<br />`mesh_requirements.max_node_version` | string (semver) | optional peer version bounds; unset means no bound | node-level | process restart | wired | none |
-| `mesh_requirements.min_protocol_version`<br />`mesh_requirements.max_protocol_version` | integer | `0` means no bound | node-level | process restart | wired | none |
-| `mesh_requirements.require_release_attestation` | boolean | `false` | node-level | process restart | wired | none |
+| `mesh_requirements.min_node_version`<br />`mesh_requirements.max_node_version` | string (semver) | optional peer version bounds. Omit either limit to leave it unbounded | node-level | process restart | wired | `--min-node-version` / `--max-node-version` |
+| `mesh_requirements.min_protocol_version`<br />`mesh_requirements.max_protocol_version` | integer | inclusive protocol generation bounds. Omit either limit to leave it unbounded (`0` is a literal bound) | node-level | process restart | wired | `--min-protocol-version` / `--max-protocol-version` |
+| `mesh_requirements.require_release_attestation` | boolean | `false` | node-level | process restart | wired | `--require-release-attestation` |
 | `mesh_requirements.require_signed_gossip` | boolean | `false`; require origin signatures for relayed node/cache records; changing this creates a new mesh and requires upgraded participants | node-level | process restart | wired | `--require-signed-gossip` |
-| `mesh_requirements.release_signer_keys` | array of string | `[]`; when non-empty, only those signer keys admit peers | node-level | process restart | wired | none |
+| `mesh_requirements.release_signer_keys` | array of string | `[]` by default. Set at least one trusted signer key when `require_release_attestation` is enabled. Listing keys alone does not enable the check. | node-level | process restart | wired | `--release-signer-key` (repeatable) |
 | `private.nodes` | array of string | `[]` (private requests stay on this node); node ids of 64 hex characters. See [Private routing](/docs/configuration/#private-nodes) | node-level | applies dynamically | wired | `mesh-llm private add` / `remove` |
 | `request_tiers.owners` | object (string map) | `{}`; owner id (64 hex characters) to `local`, `trusted` or `mesh`, overriding the tier that owner's nodes are served at. See [Request tiers](/docs/configuration/#request-tiers) | node-level | applies dynamically | wired | none |
 | `request_tiers.local_kv_reserve_percent` | integer | `0` (no reserve); 0 to 100, the share of each model's KV token budget only `local` requests may use | node-level | model reload | partial (accepted and resolved; no KV is reserved until the Skippy runtime has request tiers) | none |
@@ -112,6 +113,7 @@ produces a clear startup error rather than a partial start.
 | `analytics.enabled` | boolean | unset (anonymous usage reporting is on when an analytics key is available, compiled in or set at run time); `false` opts out permanently | node-level | process restart | wired | `mesh-llm analytics disable` |
 | `updates.check` | boolean | unset (mesh-llm checks for a newer release at startup, then once a day while it runs, and shows it as a notice and in the web console); `false` turns the checks off, e.g. for installs that a package manager updates | node-level | process restart | wired | none |
 | `network.dns_fallback` | enum | unset (uses iroh's `deferred` default); `never` uses only the system resolver, `if-system-empty` falls back to public resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when system DNS discovery yields no nameservers, including when discovery fails, `deferred` falls back after system resolvers fail. Applies to main node and membership endpoints (direct/rescue endpoints and `mesh-client` do not read it) | node-level | process restart | wired | none |
+| `network.port_mapping` | boolean | unset (the node asks the router to forward a port to it over UPnP, PCP or NAT-PMP, so that peers can reach it directly); `false` never asks, and peers behind some NATs use a relay instead. Applies to the main Mesh endpoint, membership endpoints and direct-rescue endpoints. Plugins such as Operator manage their own connections. `serve --memberships-config` takes only `MESH_LLM_NO_PORT_MAPPING`, and `mesh-client` reads neither | node-level | process restart | wired | none |
 | `network.iroh_relays` | array of URL | `[]` (uses the built-in iroh relays); `--relay` replaces the list for one run. Each entry must be an `http`, `https`, `ws` or `wss` URL with a host and no surrounding spaces; `config validate` reports each bad entry by index. `serve --memberships-config` uses the list too, but refuses `--relay`. Ignored with `--mesh-discovery-mode mdns`, which turns relays off, with `--local-model-only`, and by a `lan_only = true` memberships config | node-level | process restart | wired | `--relay` |
 | `network.nostr_relays` | array of URL | `[]` (uses the built-in Nostr relays for mesh discovery and publishing); `--nostr-relay` replaces the list for one run. Standalone `mesh-llm discover` also searches these relays unless `discover --relay` names its own. Each entry must use `ws://` or `wss://`; `config validate` reports each bad entry by index. Ignored with `--mesh-discovery-mode mdns`, which does not use Nostr, and with `--local-model-only` | node-level | process restart | wired | `--nostr-relay` |
 | `logging.audit.enabled` | boolean | unset | node-level | process restart | wired | none |
@@ -450,7 +452,7 @@ sampling at the backend when it selects mode `1` or `2`.
 | `plugin.<name>.web_ui_enabled` | boolean | unset (follows the plugin's declared default) | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.web_ui_primary_tab` | boolean | unset (`false`; primary placement stays off until explicitly enabled) | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_peer_blocks` | boolean | unset (`false`; the plugin's peer block requests are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
-| `plugin.<name>.approve_operations` | array of strings | empty; bound operations the host dispatches only when this plugin allows them; a name added by an owner-control config apply takes effect at once, a hand edit of the file does not until restart, removing one or enabling an approver again needs a node restart | plugin entry | Mesh node restart | wired | none |
+| `plugin.<name>.approve_operations` | array of strings | empty; bound operations the host dispatches only when this plugin allows them; a name added by applying a configuration through Operator takes effect at once, a hand edit of the file does not until restart, removing one or enabling an approver again needs a node restart | plugin entry | Mesh node restart | wired | none |
 | `plugin.<name>.operation_bindings` | array of objects | empty; operator-fixed provider/profile, setup JSON and operation allowlist | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_inference_observation` | boolean | unset (`false`; the plugin's local inference observation subscription is refused until explicitly enabled) | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_receipt_evidence` | boolean | unset (`false`; the plugin's requests for the kept evidence of a failed receipt audit are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |

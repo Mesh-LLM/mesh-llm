@@ -56,6 +56,7 @@ fn write_runtime_for_platform(
                 arch: arch.to_string(),
                 target: None,
                 min_glibc: min_glibc.map(ToString::to_string),
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,
@@ -231,6 +232,7 @@ fn linux_host_profile(glibc_version: Option<&str>) -> HostRuntimeProfile {
         cuda: None,
         rocm: None,
         vulkan: None,
+        cpu_features: None,
     }
 }
 
@@ -474,6 +476,7 @@ fn disappeared_cache_entry_is_treated_as_cache_miss() {
             arch: std::env::consts::ARCH.to_string(),
             target: None,
             min_glibc: None,
+            cpu_variants: Vec::new(),
         },
         backend: NativeRuntimeBackend::cpu(),
         rank: 0,
@@ -811,6 +814,7 @@ pub(super) fn write_runtime_with_backend(
                 } else {
                     None
                 },
+                cpu_variants: Vec::new(),
             },
             backend,
             rank: 0,

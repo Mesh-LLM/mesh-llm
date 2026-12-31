@@ -18,6 +18,14 @@ pub struct NetworkConfig {
     /// so an applied config cannot write the variable into `config.toml`.
     #[serde(skip)]
     pub dns_fallback_override: Option<DnsFallbackMode>,
+    /// Whether to ask the router to forward a port to this node, over UPnP,
+    /// PCP or NAT-PMP. Unset means on.
+    #[serde(default)]
+    pub port_mapping: Option<bool>,
+    /// Set by `MESH_LLM_NO_PORT_MAPPING` for this process only. Never saved,
+    /// so an applied config cannot write the variable into `config.toml`.
+    #[serde(skip)]
+    pub port_mapping_override: Option<bool>,
     /// iroh relay URLs. `--relay` replaces this list for one run; empty keeps
     /// the built-in relays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -31,6 +39,10 @@ pub struct NetworkConfig {
 impl NetworkConfig {
     pub fn effective_dns_fallback(&self) -> Option<DnsFallbackMode> {
         self.dns_fallback_override.or(self.dns_fallback)
+    }
+
+    pub fn port_mapping_enabled(&self) -> bool {
+        self.port_mapping_override.or(self.port_mapping) != Some(false)
     }
 
     /// One problem per relay URL the runtime would refuse, as
@@ -156,6 +168,26 @@ nostr_relays = [\"wss://nostr.example\"]
             reloaded.network.effective_dns_fallback(),
             Some(DnsFallbackMode::Deferred)
         );
+    }
+
+    #[test]
+    fn port_mapping_is_on_unless_the_config_turns_it_off() {
+        let parse = |toml: &str| parse_config_toml(toml).unwrap().network;
+        assert!(parse("").port_mapping_enabled());
+        assert!(parse("[network]\nport_mapping = true\n").port_mapping_enabled());
+        assert!(!parse("[network]\nport_mapping = false\n").port_mapping_enabled());
+    }
+
+    #[test]
+    fn port_mapping_survives_a_reload_and_its_override_is_never_saved() {
+        let mut config = parse_config_toml("[network]\nport_mapping = false\n").unwrap();
+        config.network.port_mapping_override = Some(true);
+        assert!(config.network.port_mapping_enabled());
+
+        let reloaded = parse_config_toml(&config_to_toml(&config).unwrap()).unwrap();
+        assert_eq!(reloaded.network.port_mapping, Some(false));
+        assert_eq!(reloaded.network.port_mapping_override, None);
+        assert!(!reloaded.network.port_mapping_enabled());
     }
 
     #[test]

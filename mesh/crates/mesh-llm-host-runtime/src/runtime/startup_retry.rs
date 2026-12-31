@@ -1,5 +1,33 @@
+use std::io::ErrorKind;
+
 pub(super) fn is_retryable_split_start_failure(message: &str) -> bool {
     split_participants_are_still_converging(message) || split_control_transport_failed(message)
+}
+
+/// Whether the next stage's node left while this one was loading stage 0: the
+/// connections between stages are opened last. The kind of the error decides,
+/// not its text, which Windows writes in the user's language. A peer that
+/// answers something else than ready is `InvalidData`: trying again won't help.
+pub(super) fn next_split_stage_went_away(error: &anyhow::Error) -> bool {
+    let opening_lanes = error
+        .chain()
+        .any(|cause| cause.to_string().contains("persistent downstream lane"));
+    let connection_lost = error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|cause| {
+            matches!(
+                cause.kind(),
+                ErrorKind::UnexpectedEof
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::ConnectionRefused
+                    | ErrorKind::BrokenPipe
+                    | ErrorKind::TimedOut
+                    | ErrorKind::WouldBlock
+            )
+        });
+    opening_lanes && connection_lost
 }
 
 fn split_participants_are_still_converging(message: &str) -> bool {
@@ -89,6 +117,30 @@ mod tests {
         assert!(is_retryable_split_start_failure(
             "load split stage stage-3: timeout waiting for stage control response"
         ));
+    }
+
+    #[test]
+    fn a_next_stage_that_leaves_during_the_load_is_retryable() {
+        let opening_lanes = |kind: ErrorKind| {
+            anyhow::Error::new(std::io::Error::new(kind, "localized by Windows"))
+                .context("persistent downstream lane did not become ready")
+                .context("create embedded OpenAI persistent downstream lanes")
+                .context("construct Skippy OpenAI backend")
+        };
+        for kind in [
+            ErrorKind::UnexpectedEof,
+            ErrorKind::ConnectionReset,
+            ErrorKind::TimedOut,
+        ] {
+            assert!(next_split_stage_went_away(&opening_lanes(kind)), "{kind}");
+        }
+        // A peer that answers, but not with what this version expects.
+        assert!(!next_split_stage_went_away(&opening_lanes(
+            ErrorKind::InvalidData
+        )));
+        let elsewhere = anyhow::Error::new(std::io::Error::from(ErrorKind::UnexpectedEof))
+            .context("read the model file");
+        assert!(!next_split_stage_went_away(&elsewhere));
     }
 
     #[test]

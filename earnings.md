@@ -1,11 +1,12 @@
 # Earn with micropayments in mesh-llm
 
-Earn money from underutilized compute by serving inference on the mesh. Choose a
-model, set your prices, and receive payments when other peers use it.
+Set a price for a model you serve, or pay another node for inference over
+Bitcoin Lightning. Mesh reports token usage. The `pay-lightning` plugin handles
+billing and settlement through a separate wallet plugin.
 
-Mesh handles inference and usage reporting; payments plugins handle billing and
-settlement in a decentralized way through separate wallet plugins. Bitcoin Lightning is the first
-supported rail. Stablecoin support is in development—coming soon.
+**Developer preview.** These examples use real funds. Start with small amounts.
+The [v0.2.0 payment engine](https://github.com/Mesh-LLM/ln-payments-plugin/blob/v0.2.0/README.md)
+requires Mesh with plugin payment support (0.79 or later).
 
 ![Mesh payments architecture](mesh/docs/assets/earnings-payments-architecture.png)
 
@@ -24,7 +25,7 @@ before upgrading. Legacy `wallet-lexe` profiles require migration. Preserve your
 wallet state and recovery seed.
 
 ```sh
-mesh-llm plugins install Mesh-LLM/ln-payments-plugin Mesh-LLM/lexe-wallet-plugin
+mesh-llm plugins install Mesh-LLM/ln-payments-plugin@v0.2.0 Mesh-LLM/lexe-wallet-plugin
 ```
 
 Lexe's default recovery seed location is
@@ -35,14 +36,16 @@ keep it private.
 **Nostr Wallet Connect (NWC)** connects to an existing mainnet wallet.
 
 ```sh
-mesh-llm plugins install Mesh-LLM/ln-payments-plugin Mesh-LLM/nwc-wallet-plugin
+mesh-llm plugins install Mesh-LLM/ln-payments-plugin@v0.2.0 Mesh-LLM/nwc-wallet-plugin
 ```
 
 Before starting Mesh, save the connection URI in a private file and set
 `--uri-file` to its absolute path in the `nwc-wallet` plugin entry in
 `~/.mesh-llm/config.toml`. See the [NWC configuration example](https://github.com/Mesh-LLM/nwc-wallet-plugin/blob/v0.1.0/README.md#configure).
 
-If Mesh is already running, restart it to load the plugins.
+Plugin control commands require a running node. If you already have a node
+running, restart it after configuring the plugins. Use one node per set of
+API and console ports.
 
 ## 2. Serve and earn
 
@@ -64,8 +67,11 @@ preserve its directory and other settings.
 }
 ```
 
-This charges **10 sats per million input tokens** and **50 sats per million output
-tokens**. The API's `msat` fields use one-thousandth of 1 sat.
+The example sets rates of **10 sats per million input tokens** and **50 sats
+per million output tokens**. One millisatoshi (`msat`) is one-thousandth of
+a satoshi. Deposits and minimum payments also affect the total.
+
+To serve on the public mesh, replace the model placeholder and start the node.
 
 ```sh
 mesh-llm serve --auto --model 'MODEL_NAME_OR_HUGGING_FACE_REF'
@@ -77,11 +83,16 @@ automatic buying.
 
 ## 3. Consume paid inference
 
-On the buyer side, install payments plugins (as described above), then start the mesh client:
+On a separate buyer machine, install the plugins and start a client. For
+public discovery, run the following command.
 
 ```sh
 mesh-llm client --auto
 ```
+
+To target a specific mesh, use `mesh-llm client --join <token>` with the
+provider's invitation instead. Public discovery can select a different mesh.
+Run the remaining commands in a second terminal on the buyer machine.
 
 ### Find paid inference
 
@@ -95,27 +106,46 @@ curl -fsS 'http://127.0.0.1:9337/mesh/v1/models?limit=500' |
       | {model:$model, node:.provider_id, available}'
 ```
 
-Prices are negotiated separately; `available` reflects local routing eligibility,
-not wallet readiness or permission to spend.
+The example checks the first page. If the response has a `next_cursor`, use
+it as the `cursor` parameter for the next page. Prices are negotiated separately.
+The `available` field describes routing eligibility. Check the wallet balance
+and spending policy separately.
 
 ### Fund a wallet and enable spending
 
-Fund your wallet by creating a funding invoice, pay the returned BOLT11 invoice from another
-Lightning wallet, then check the balance, e.g. to create a 1,000 sat invoice:
+If you need to fund your wallet, create a funding invoice. This example
+requests 1,000 sats.
 
 ```sh
 mesh-llm plugins call pay-lightning control --input '{"command":"fund","amount_msat":1000000}'
+```
+
+Pay the returned BOLT11 invoice from another Lightning wallet, then check
+the balance.
+
+```sh
 mesh-llm plugins call pay-lightning control --input '{"command":"balance"}'
 ```
 
-Funding does not authorize purchases. Enable automatic purchases with a daily budget, for example 500 sats per day:
+Funding alone leaves the spending policy unchanged. The following command
+**authorizes automatic purchases** with a daily budget of 500 sats.
 
 ```sh
 mesh-llm plugins call pay-lightning control --input '{"command":"policy","value":{"mode":"automatic","daily_budget_msat":500000}}'
 ```
 
-Update the `policy` section in your existing `payment.json` so the change
-survives restart.
+The [v0.2.0 engine](https://github.com/Mesh-LLM/ln-payments-plugin/blob/v0.2.0/crates/mesh-llm-pay-lightning/src/runtime.rs#L179-L201)
+stores this policy in the ledger across restarts. The `policy` in
+`payment.json` only sets the initial policy for a new ledger. Check the
+active policy with the control command.
+
+```sh
+mesh-llm plugins call pay-lightning control --input '{"command":"policy"}'
+```
+
+The daily budget applies across requests. The
+[buyer's rate ceilings](https://github.com/Mesh-LLM/ln-payments-plugin/blob/v0.2.0/README.md#buy-inference)
+can also prevent a purchase.
 
 Use `free_only` to return to free inference:
 
@@ -148,9 +178,9 @@ mesh-llm plugins call pay-lightning control --input '{"command":"min_payment","v
 mesh-llm plugins call pay-lightning control --input '{"command":"admission_deposit","value_msat":5000}'
 ```
 
-Payments remain experimental.
-Buyers trust provider usage reports; [inference auditing and model verification](https://github.com/Mesh-LLM/mesh-llm/pull/2981)
-are in development.
+Buyers rely on provider usage reports for billing. Mesh also supports
+experimental [inference receipts](mesh/docs/RECEIPTS.md) for checking model
+execution. Receipts are off by default.
 Revenue sharing across split-model workers is not yet supported.
 
 See the [Lightning engine guide](https://github.com/Mesh-LLM/ln-payments-plugin)

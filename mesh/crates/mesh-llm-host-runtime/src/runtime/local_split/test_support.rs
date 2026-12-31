@@ -131,7 +131,7 @@ fn split_generation_cli_device_override_survives_pinned_stage_selection() {
     );
 }
 
-pub(super) fn split_test_peer(
+pub(in crate::runtime) fn split_test_peer(
     seed: u8,
     model_name: &str,
     stage_protocol_generation_supported: bool,

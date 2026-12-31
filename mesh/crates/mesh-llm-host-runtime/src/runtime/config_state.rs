@@ -878,8 +878,10 @@ impl ConfigState {
                     };
                 }
                 let preserved_dns_fallback_override = self.config.network.dns_fallback_override;
+                let preserved_port_mapping_override = self.config.network.port_mapping_override;
                 self.config = pending.config.clone();
                 self.config.network.dns_fallback_override = preserved_dns_fallback_override;
+                self.config.network.port_mapping_override = preserved_port_mapping_override;
                 crate::models::download_policy::refresh_download_policy_from_config(&self.config);
                 self.config_hash = pending.hash;
                 self.last_write_config_hash = pending.write_hash;

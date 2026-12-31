@@ -27,7 +27,9 @@ pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
 pub(super) use startup::uses_ephemeral_key;
-pub(crate) use startup::{StartupResolution, stamp_plugin_event_source, startup_transport_config};
+pub(crate) use startup::{
+    StartupResolution, iroh_portmapper_config, stamp_plugin_event_source, startup_transport_config,
+};
 pub(crate) use startup::{forwarded_external_addrs, host_env_var};
 
 /// Upper bound on how long shutdown waits for one iroh endpoint to close.
@@ -93,6 +95,9 @@ pub struct Node {
     /// Effective DNS fallback policy captured at startup and shared with
     /// membership endpoints so config changes take effect on restart.
     pub(crate) dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
+    /// Whether this node's endpoints ask the router for a port, captured at
+    /// startup like `dns_fallback`.
+    pub(crate) port_mapping: bool,
     pub(crate) owner_keypair: Option<crate::crypto::OwnerKeypair>,
     pub(crate) local_mesh_requirements: crate::MeshRequirements,
     pub(crate) state: Arc<Mutex<MembershipState>>,
@@ -797,6 +802,7 @@ impl Node {
             quic_bind: QuicBindSelection::default(),
             relay_policy: RelayPolicy::Disabled,
             dns_fallback: None,
+            port_mapping: true,
             owner_keypair: None,
             local_mesh_requirements: crate::MeshRequirements::unrestricted(),
             state: Arc::new(Mutex::new(MembershipState::default())),

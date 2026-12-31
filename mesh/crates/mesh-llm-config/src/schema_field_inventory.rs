@@ -133,6 +133,7 @@ fn canonical_public_field_count() -> usize {
         "lifecycle_log_parser_override",
         "download_override",
         "dns_fallback_override", // set from the environment, never saved
+        "port_mapping_override", // set from the environment, never saved
         "settings",
     ];
     // The `[[models]]` and `[[plugin]]` lists hold entries, not leaves; a

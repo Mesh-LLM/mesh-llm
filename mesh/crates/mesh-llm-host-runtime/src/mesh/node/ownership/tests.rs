@@ -2,6 +2,7 @@ use super::*;
 use crate::crypto::{OwnerKeypair, OwnershipStatus, TrustPolicy, TrustStore};
 use crate::mesh::{
     NodeRole, NodeStartupSpec, OwnerRuntimeConfig, QuicBindSelection, RelayConfig, RelayPolicy,
+    ScopedNodeIdentity,
 };
 
 #[test]
@@ -111,6 +112,83 @@ async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
     assert_ne!(renewed, Some(signed), "renewed in memory");
     assert_eq!(std::fs::read(&default_path).unwrap(), persistent);
     node.close_endpoint().await;
+}
+
+/// Peers get the certificate with every announcement, so a node that keeps its
+/// host details back must not name its host there either, at startup or at a
+/// renewal. The scoped identity is the one `--memberships-config` uses.
+#[tokio::test]
+async fn the_certificate_names_the_host_only_when_the_node_enumerates_it() {
+    const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+    let directory = tempfile::tempdir().unwrap();
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::the_certificate_names_the_host_only_when_the_node_enumerates_it"
+        ),
+        "MESH_LLM_TEST_HOME",
+        directory.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    let home = PathBuf::from(std::env::var_os("MESH_LLM_TEST_HOME").unwrap());
+    assert!(
+        owner_attestation_path(None).unwrap().starts_with(&home),
+        "never write to the real user's default certificate"
+    );
+
+    for enumerate_host in [false, true] {
+        for scoped in [false, true] {
+            let case = format!("enumerate_host: {enumerate_host}, scoped: {scoped}");
+            let (node, _channels) = Node::start_with_spec(NodeStartupSpec {
+                role: NodeRole::Worker,
+                relay: RelayConfig {
+                    urls: &[],
+                    auths: &Default::default(),
+                    policy: RelayPolicy::Disabled,
+                },
+                quic_bind: QuicBindSelection {
+                    ip: Some(std::net::Ipv4Addr::LOCALHOST.into()),
+                    port: None,
+                },
+                max_vram_gb: Some(0.0),
+                stage_device: None,
+                local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
+                enumerate_host,
+                owner_config: Some(OwnerRuntimeConfig {
+                    keypair: Some(OwnerKeypair::from_bytes(&[0x91; 32], &[0x92; 32]).unwrap()),
+                    node_label: None,
+                    trust_store: TrustStore::default(),
+                    trust_store_source: None,
+                    trust_policy: TrustPolicy::Off,
+                    activity: Default::default(),
+                    drain_timeout_secs: 30,
+                    drain_timeout_max_secs: 30,
+                    public_mesh: false,
+                    peer_model_downloads: true,
+                }),
+                config_path: Some(&home.join("config.toml")),
+                memory_config_state: None,
+                local_mesh_requirements: Default::default(),
+                identity: scoped.then(|| ScopedNodeIdentity {
+                    key: iroh::SecretKey::generate(),
+                    state_dir: home.join("scoped"),
+                }),
+            })
+            .await
+            .unwrap();
+            let expected = enumerate_host.then(|| node.hostname.clone()).flatten();
+            let signed = node.owner_attestation.lock().await.clone().unwrap();
+            assert_eq!(signed.claim.hostname_hint, expected, "{case}: start");
+
+            node.renew_owner_attestation_on_heartbeat(signed.claim.expires_at_unix_ms - DAY_MS)
+                .await;
+            let renewed = node.owner_attestation.lock().await.clone().unwrap();
+            assert_ne!(renewed, signed, "{case}: renewed");
+            assert_eq!(renewed.claim.hostname_hint, expected, "{case}: renewal");
+            node.close_endpoint().await;
+        }
+    }
 }
 
 /// A node whose 7-day certificate enters its 36-hour renewal window re-signs

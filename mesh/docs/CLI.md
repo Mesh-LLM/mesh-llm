@@ -550,7 +550,7 @@ On an integrated GPU outside Metal, the device memory shown is already capped at
 ### `config validate`
 
 Use this to validate a mesh-llm config file before starting a node or applying
-the file through owner-control. A `hardware.model_path` that `serve` would
+the file through Operator. A `hardware.model_path` that `serve` would
 refuse on this machine (relative, missing, or a symlink) is reported as a
 warning rather than an error, because the file may be applied to a different
 node, where that path can exist.
@@ -608,7 +608,7 @@ Switches:
 - `--json`: machine-readable benchmark tune report.
 - `--apply`: persist the recommended settings to the local config file (`~/.mesh-llm/config.toml`).
 - `--replace-existing`: when persisting, overwrite existing writable recommendation fields instead of preserving current values.
-- `--launch-args`: print the exact `mesh-llm serve` arguments generated for the recommendation path instead of running benchmark output/apply mode.
+- `--launch-args`: run the same trials, then print a `mesh-llm serve` command for the recommended model, context size and device instead of the report. The other settings have no argument, so they follow as comments: a summary to carry over into the model's entry in the config, not lines to uncomment. Writes nothing, so it cannot be combined with `--apply`.
 - `--ctx-sizes <TOKENS>`: comma-separated context sizes to benchmark. If omitted, tune derives a small context ladder up to the planned context.
 - `--batch-sizes <VALUES>` / `--ubatch-sizes <VALUES>`: comma-separated batch and micro-batch values to benchmark. Candidates where `ubatch > batch` are skipped.
 - `--mmap-values <VALUES>`: comma-separated mmap values to benchmark independently: `auto`, `enabled`/`true`, or `disabled`/`false`. If omitted, benchmark tune tries all three.
@@ -630,47 +630,6 @@ Benchmark trials keep lifecycle timing stats in JSON under `benchmarks[].trials[
 `benchmarks[].trials[].prefill` says how the measured prompt was processed: `cached_tokens` were restored from the prefix cache, `uncached_tokens` were prefilled, and `uncached_ms` is the time that prefill took. Use `uncached_ms` for the prefill time: `ttft_ms` is what the client waited, so it also covers the request and the first generated token, even when `cached_tokens` is `0`. A failed trial has no `prefill`, and neither does one whose response lacked a count or a timing. Missing means unknown, not uncached.
 
 `metrics_schema` says how a report was measured, not that its trials were uncached. In `streaming_v2` the readiness request sends a different prompt, but only a trial with `cached_tokens` `0` is known to be uncached, and the recommendation doesn't check that. In `streaming_v1` the readiness request sent the same prompt, so its prefill may have come from the cache: don't compare the two.
-
-### `config validate`
-
-Validate a mesh-llm configuration file without starting a node. A model path
-that is unavailable on this machine is reported as a warning because the
-configuration may be applied to another node.
-
-Usage:
-
-```bash
-mesh-llm config validate
-mesh-llm config validate --config-path ./mesh.toml --json
-mesh-llm config validate --memberships-config ./memberships.toml
-```
-
-Switches:
-
-- `--config-path <PATH>`: config TOML file; otherwise use the global `--config`
-  path, `MESH_LLM_CONFIG`, or `~/.mesh-llm/config.toml`.
-- `--memberships-config <PATH>`: validate a local memberships manifest instead
-  of the ordinary configuration; conflicts with `--config-path`.
-- `--json`: print a machine-readable validation report.
-
-### `analytics`
-
-Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](https://meshllm.cloud/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
-
-Usage:
-
-```bash
-mesh-llm analytics status
-mesh-llm analytics status --json
-mesh-llm analytics enable
-mesh-llm analytics disable
-```
-
-Switches:
-
-- `--json` (`status` only): print machine-readable status.
-
-`enable` and `disable` write `[analytics] enabled` in the configuration.
 
 ### `load`
 
@@ -815,7 +774,9 @@ curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
 
 The [Operator plugin](https://github.com/Mesh-LLM/operator-plugin) supplies the
 dashboard, configuration editor, and remote management commands. For example,
-read a node's configuration with its Operator endpoint token:
+read a node's configuration with its Operator endpoint token. If you use the
+release archive, replace `mesh-operator` with the path to `operator` or
+`operator.exe`.
 
 ```bash
 mesh-operator get-config --endpoint '<endpoint-id>@<ip>:<port>' \

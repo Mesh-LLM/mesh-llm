@@ -64,12 +64,11 @@ pub(in crate::runtime) struct StartupLoopEventContext<'a> {
 pub(in crate::runtime) enum StartupLoopControl {
     Continue,
     Break,
-    Return,
     /// Tear down the current split runtime, then re-enter the launch phase
     /// (wait for eligible split participants again) instead of ending the
     /// model task. Used when a split topology is withdrawn but the model
-    /// cannot fit locally: the peer may come back, and a healthy standing-by
-    /// worker must not require a manual restart of both sides.
+    /// does not fit or load locally: the peer may come back, and a healthy
+    /// standing-by worker must not require a manual restart of both sides.
     RelaunchSplit,
     /// Like `RelaunchSplit`, but leaving a working local fallback: if the
     /// split cannot start, the launch phase serves the model locally again.
@@ -78,13 +77,11 @@ pub(in crate::runtime) enum StartupLoopControl {
 }
 
 /// Outcome of the local-model event loop, consumed by
-/// `startup_local_model_loop` to decide between clean teardown, immediate
-/// return, and split relaunch.
+/// `startup_local_model_loop` to decide between clean teardown and split
+/// relaunch.
 pub(in crate::runtime) enum StartupLoopOutcome {
     /// Tear down and end the model task.
     Shutdown,
-    /// End the model task without the shared teardown (already handled).
-    Exit,
     /// Tear down, then loop back to the launch phase and wait for peers.
     RelaunchSplit,
     /// Tear down the local fallback, then loop back to the launch phase; a
@@ -191,7 +188,7 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
     );
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
-            "Split runtime topology '{}' lost required stage peer(s); local fallback failed, withdrawing model '{}'",
+            "Split runtime topology '{}' lost required stage peer(s); local fallback failed, withdrawing model '{}' and waiting for peers to relaunch",
             event.topology_id, model_name
         ),
         context: Some(format!(
@@ -199,13 +196,9 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
             event.reason, event.generation, unavailable_stage_nodes
         )),
     });
-    // The failed fallback exits without the shared shutdown path, so release
-    // the local-model host claim explicitly before returning to the runtime.
-    ctx.node
-        .release_host_role(mesh::HostRoleClaim::LocalModel)
-        .await;
+    // The split's handle is gone, so the shared teardown skips these.
     startup_remove_runtime_instance_artifacts(ctx, model_name).await;
-    StartupLoopControl::Return
+    StartupLoopControl::RelaunchSplit
 }
 
 pub(in crate::runtime) async fn startup_handle_local_fallback_event(
@@ -572,14 +565,14 @@ pub(in crate::runtime) async fn startup_shutdown_local_model_loop(
     ctx.node
         .release_host_role(mesh::HostRoleClaim::LocalModel)
         .await;
-    if !state.survey_exited_unexpectedly {
-        ctx.survey_telemetry
-            .record_unload(&state.survey_loaded_model);
-    }
     let Some(handle) = state.handle.take() else {
         drop(state.capacity_reservation.take());
         return;
     };
+    if !state.survey_exited_unexpectedly {
+        ctx.survey_telemetry
+            .record_unload(&state.survey_loaded_model);
+    }
     let port = handle.port;
     remove_runtime_local_target(ctx.target_tx, &state.loaded_name, port);
     if startup_unregister_runtime_instance(ctx, &state.loaded_name).await {
@@ -1065,14 +1058,6 @@ async fn startup_resolve_loop_outcome(
     model_name: &str,
 ) -> StartupNextLaunch {
     match outcome {
-        StartupLoopOutcome::Exit => {
-            // A failed local fallback ends here; its coordinator must not
-            // outlive the model task.
-            if let Some(task) = coordinator_task.take() {
-                task.abort();
-            }
-            StartupNextLaunch::End
-        }
         StartupLoopOutcome::Shutdown => {
             startup_shutdown_local_model_loop(ctx, state, coordinator_task).await;
             StartupNextLaunch::End
@@ -1198,7 +1183,6 @@ pub(in crate::runtime) async fn startup_run_local_model_event_loop(
                 match startup_handle_split_event(ctx, state, event, local_capacity, model_bytes).await {
                     StartupLoopControl::Continue => continue,
                     StartupLoopControl::Break => return StartupLoopOutcome::Shutdown,
-                    StartupLoopControl::Return => return StartupLoopOutcome::Exit,
                     StartupLoopControl::RelaunchSplit => return StartupLoopOutcome::RelaunchSplit,
                     StartupLoopControl::ReturnToSplit(ack) => {
                         return StartupLoopOutcome::ReturnToSplit(ack);

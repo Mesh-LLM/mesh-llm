@@ -67,6 +67,7 @@ fn build_built_in_config_schema() -> ConfigSchema {
             "network.dns_fallback",
             string_enum(["never", "if-system-empty", "deferred"]),
         ),
+        network_setting("network.port_mapping", ConfigValueSchema::Boolean),
         relay_list_setting("network.iroh_relays"),
         relay_list_setting("network.nostr_relays"),
         logging_audit_setting("logging.audit.enabled", ConfigValueSchema::Boolean),

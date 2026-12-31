@@ -37,14 +37,14 @@ pub use env_overrides::{
     CONFIG_OVERRIDE_ENV_NAMES, ConfigValueSource, EventSystemTrialMode,
     LifecycleLogParserSelection, MESH_LLM_BENCHMARK_TUNE_TRIAL_ENV, MESH_LLM_CONFIG_ENV,
     MESH_LLM_DNS_FALLBACK_ENV, MESH_LLM_EVENT_SYSTEM_TRIAL_MODE_ENV,
-    MESH_LLM_LIFECYCLE_LOG_PARSER_ENV, MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV,
-    MESH_LLM_NO_UPDATE_CHECK_ENV, apply_env_overrides, benchmark_tune_trial_enabled,
-    env_override_in_child_for_test, event_system_off,
+    MESH_LLM_LIFECYCLE_LOG_PARSER_ENV, MESH_LLM_NO_PORT_MAPPING_ENV,
+    MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV, MESH_LLM_NO_UPDATE_CHECK_ENV, apply_env_overrides,
+    benchmark_tune_trial_enabled, env_override_in_child_for_test, event_system_off,
     event_system_progress_diagnostic_bypass_enabled, event_system_trial_mode,
     resolve_benchmark_tune_trial_gate, resolve_dns_fallback_override,
     resolve_event_system_trial_mode, resolve_lifecycle_log_parser_override,
-    resolve_no_runtime_download_override, resolve_no_update_check_override,
-    with_env_override_for_test,
+    resolve_no_port_mapping_override, resolve_no_runtime_download_override,
+    resolve_no_update_check_override, with_env_override_for_test,
 };
 pub use local_model_path::{
     LocalModelPathError, check_local_model_path, local_model_path_diagnostics,
@@ -83,7 +83,7 @@ pub use validate::{
     validate_config_diagnostics, validate_config_diagnostics_with_plugin_schemas,
     validate_config_with_plugin_schemas,
 };
-pub use validation_support::KV_CACHE_TYPES;
+pub use validation_support::{KV_CACHE_TYPES, looks_like_model_identifier};
 pub use wiring_status::{
     WIRING_MANIFEST, WiringBehavior, WiringEntry, WiringStatus, wiring_entry_for_path,
 };

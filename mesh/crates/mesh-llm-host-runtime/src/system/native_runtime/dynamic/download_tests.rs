@@ -12,6 +12,7 @@ fn linux_host_profile() -> HostRuntimeProfile {
         cuda: None,
         rocm: None,
         vulkan: None,
+        cpu_features: None,
     }
 }
 

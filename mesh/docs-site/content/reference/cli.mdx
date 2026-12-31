@@ -5,10 +5,17 @@ description: "CLI User Guide"
 
 # CLI User Guide
 
-This is a practical user guide to the `mesh-llm` CLI.
-It explains what to run for common tasks, then documents each command and switch.
+Find common commands and examples here. For the full list of commands and
+flags, use the [CLI explorer](/cli-explorer/) or your installed version's
+`--help`.
 
-Catalog id definition: a catalog id is the model id shown in `mesh-llm models recommended` (for example `Qwen3-0.6B-Q4_K_M`).
+This reference follows the repository's `main` branch. The v0.81.0 release
+predates ONNX model search, plugin sets and the setup flags `--plugin-set`
+and `--skip-plugin-install`. Check `mesh-llm --version` and the command's
+`--help` if a flag is missing.
+
+A catalog ID is a model ID from `mesh-llm models recommended`, such as
+`Qwen3-0.6B-Q4_K_M`.
 
 ## Get help
 
@@ -38,7 +45,7 @@ event per stdout line. The local ledger remains the source of truth for request
 details and artifacts; CLI output is a bounded, privacy-safe process view.
 
 For the trusted-local ledger, retention, and capture guidance, see
-[Operator request logging](/docs/LOGGING/).
+[Operator request logging](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/LOGGING.md).
 
 ## Check the running version
 
@@ -51,69 +58,26 @@ Local source builds may include build metadata, such as `mesh-llm 0.81.0+gABCDEF
 
 ## Start here (common tasks)
 
-If you want to:
+These are independent examples. Run one command at a time.
 
-1. Finish a fresh install:
-
-```bash
-mesh-llm setup
-```
-
-2. Start serving on this machine:
-
-```bash
-mesh-llm serve --model Qwen3-0.6B-Q4_K_M
-```
-
-3. Join the public mesh:
-
-```bash
-mesh-llm serve --auto
-```
-
-4. Find a model you can run:
-
-```bash
-mesh-llm models search gemma --gguf
-```
-
-5. Inspect a model before downloading:
-
-```bash
-mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL
-```
-
-6. Download a model:
-
-```bash
-mesh-llm models download unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL
-```
-
-7. Check what is already installed:
-
-```bash
-mesh-llm models installed
-```
-
-8. Remove the executable and setup-owned files:
-
-```bash
-mesh-llm uninstall --dry-run
-mesh-llm uninstall --yes
-```
+| Task | Command |
+| --- | --- |
+| Complete setup for a foreground node | `mesh-llm setup --no-service` |
+| Start serving on this machine | `mesh-llm serve --model Qwen3-0.6B-Q4_K_M` |
+| Load a model on a running node | `mesh-llm load Qwen3-0.6B-Q4_K_M` |
+| Join the public mesh as a serving node | `mesh-llm serve --auto` |
+| Find a model | `mesh-llm models search gemma --gguf` |
+| Inspect a model | `mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL` |
+| Download a model | `mesh-llm models download unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL` |
+| Check installed models | `mesh-llm models installed` |
+| Preview an uninstall | `mesh-llm uninstall --dry-run` |
 
 ## Runtime entrypoints (`serve` / `client`)
 
-If you want to start serving, join a mesh, or run as an API-only client, start here.
-
-Examples:
-
-```bash
-mesh-llm setup
-mesh-llm serve
-mesh-llm serve --model Qwen3-0.6B-Q4_K_M
-mesh-llm client --auto
-```
+Use `mesh-llm serve` to host models, or `mesh-llm client --auto` to join a
+public mesh as an API-only client. If setup already started the background
+service, use `mesh-llm load <model>` on that node or stop it with
+`mesh-llm stop` before starting another node on the same ports.
 
 ### Serve one model across independent meshes
 
@@ -176,7 +140,7 @@ This is a versioned ABI for components compiled for the same Mesh release, not
 the general managed-plugin system. It requires all four explicit values below:
 
 ```bash
-mesh-llm serve --local-model-only \
+mesh-llm serve --local-model-only --gguf /absolute/path/to/model.gguf \
   --native-serving-plugin /absolute/path/to/libintegration.dylib \
   --native-serving-plugin-config /absolute/path/to/integration.json \
   --native-serving-plugin-state /absolute/path/to/state \
@@ -211,13 +175,13 @@ mesh-llm setup --verbose
 
 Switches:
 
-- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt, skips the GitHub star prompt, and installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
-- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`. Also installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
+- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt, skips the GitHub star prompt, and follows the plugin selection rules below.
+- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`. Plugin selection follows the same rules as `--yes`.
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
 - `--plugin-set NAME`: install that catalog plugin set without prompting instead of offering the `recommended` set.
-- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal print the same list and install the whole set without a prompt when this plugin store has had no earlier offer or set install (each user has their own); later runs only retry failed installs and announce new plugins, so a plugin you removed stays removed (`mesh-llm plugins sets install recommended` puts it back). `--plugin-set` names a different set instead. Each member is installed at the release the catalog pins for it; the plugins guide has the details. The flag does not affect the background-service question.
+- `--skip-plugin-install`: skip the optional [plugin sets](/docs/plugins/plugin-sets/) step. Interactive setup offers a selection. On the first non-interactive setup for a fresh plugin store, Mesh installs the recommended set. Later runs retry failed installs and announce additions. They leave plugins you removed uninstalled.
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at
@@ -262,17 +226,21 @@ you want the full cleanup plan or exact removed paths.
 
 ### `doctor`
 
-Use this only when troubleshooting a failed install or runtime problem. It gathers local status, runtime diagnostics, and logs.
+`mesh-llm doctor` prints a native runtime readiness report. It shows which
+runtime Mesh would select on this host and reports blockers. Add `--json`
+for machine-readable output. Use `mesh-llm status` to check a running node.
 
-Usage:
+For network or split diagnostics, query a running node on its console port
+(default `3131`). Supply the same model reference you passed to `serve`.
 
-```bash
-mesh-llm doctor
+```sh
+mesh-llm doctor network
+mesh-llm doctor split --model-ref Qwen3-8B-Q4_K_M
 ```
 
-Switches:
-
-- `--json`: machine-readable output.
+Both subcommands accept `--port` and `--json`. With `doctor split`, add
+`--output-dir ./split-report` to save a diagnostic bundle. Review the files
+for sensitive details before sharing them.
 
 ### Common runtime options
 
@@ -285,7 +253,7 @@ Use `mesh-llm serve --gguf model.gguf --experimental-streaming` to try in-proces
 - `--model <MODEL>`: model to serve (catalog id from `models recommended`, HF ref/URL, or path).
 - `--gguf <GGUF>`: serve a specific local GGUF file directly (repeatable).
 - `--port <PORT>`: API port (default `9337`).
-- `--client`: API-only mode (no GPU/model serving).
+- `mesh-llm client`: run an API-only node. The legacy top-level `--client` flag maps to this command.
 - `--console <CONSOLE>`: console/API management port (default `3131`).
 - `--headless`: disable the embedded web UI; keep the management API on the `--console` port.
 - `--publish`: publish your mesh for discovery.
@@ -407,7 +375,7 @@ Subcommands:
 
 ### `models recommended`
 
-Run this when you want the official built-in model IDs (catalog IDs) and sizes.
+List the recommended model IDs and sizes from the configured catalog.
 
 Switches:
 
@@ -446,20 +414,22 @@ The default is a preview and active or pinned stage artifacts are preserved.
 
 ### `models search`
 
-Use this to find something you can actually download and run. Search returns GGUF models only.
+Search Hugging Face for GGUF models or ONNX bundles, or search the configured catalog.
 
 Usage:
 
 ```bash
 mesh-llm models search gemma --gguf
-mesh-llm models search smoll --limit 5
+mesh-llm models search MiniLM --onnx --limit 5
 mesh-llm models search qwen --catalog
 ```
 
 Switches:
 
-- `--gguf`: GGUF search. This is the only artifact type, so the flag is optional.
-- `--catalog`: search only built-in catalog.
+- `--gguf`: search for GGUF models (default).
+- `--onnx`: search for supported ONNX bundles. Conflicts with `--gguf` and `--catalog`.
+- `--catalog`: search only the configured model catalog.
+- `--sort <SORT>`: order by `trending` (default), `downloads`, `likes`, `created`, `updated`, `parameters-desc`, or `parameters-asc`.
 - `--limit <LIMIT>`: max results (default `20`).
 - `--json`: machine-readable output.
 
@@ -502,7 +472,7 @@ submit a spend-bearing job.
 ```bash
 mesh-llm models package unsloth/Qwen3-8B-GGUF:Q4_K_M --dry-run
 mesh-llm models package unsloth/Qwen3-8B-GGUF:Q4_K_M --confirm --follow
-mesh-llm models package --status <JOB_ID>
+mesh-llm models package --status '<job-id>'
 ```
 
 Pass `--experimental` to publish a public package marked experimental: the
@@ -526,8 +496,8 @@ API smoke requests, not only successful HTTP status codes.
 Usage:
 
 ```bash
-mesh-llm models certify hf://meshllm/Qwen3-8B-Q4_K_M-layers --package-only --report-out cert.json
-mesh-llm models certify unsloth/Qwen3-8B-GGUF:Q4_K_M --api-base http://127.0.0.1:9337 --json
+mesh-llm models certify hf://meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers --package-only --report-out cert.json
+mesh-llm models certify hf://meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers --api-base http://127.0.0.1:9337 --json
 ```
 
 Switches:
@@ -564,14 +534,14 @@ review the current confirmation and selection options.
 
 ### `download`
 
-Use this to quickly download by built-in catalog ID or shorthand.
+Download by catalog ID or shorthand.
 
 Usage:
 
 ```bash
 mesh-llm download
 mesh-llm download 32b
-mesh-llm download Qwen3-0.6B-Q4_K_M --draft
+mesh-llm download Qwen3-8B-Q4_K_M --draft
 ```
 
 Switches:
@@ -608,7 +578,7 @@ mesh-llm runtime list --available
 mesh-llm runtime list --installed
 mesh-llm runtime install
 mesh-llm runtime install cuda13
-mesh-llm runtime remove <RUNTIME_ID>
+mesh-llm runtime remove '<runtime-id>'
 mesh-llm runtime prune --active-only
 ```
 
@@ -666,8 +636,10 @@ the number of candidates set aside, and whether the candidates could not be
 enumerated at all; `resolution` is `null` for other failures, and `context`
 keeps the cause chain in every case.
 
-Remote inventory scans and lifecycle commands are available through the
-[Operator plugin](https://github.com/Mesh-LLM/operator-plugin).
+Use the [Operator plugin](https://github.com/Mesh-LLM/operator-plugin) for
+remote inventory scans and model lifecycle commands. The release archive
+provides `operator` (`operator.exe` on Windows). Use its path in place of
+`mesh-operator` in the examples below.
 
 ### `gpus`
 
@@ -676,7 +648,7 @@ Use this to inspect local GPU identity and capacity, including per-device VRAM, 
 ### `config validate`
 
 Use this to validate a mesh-llm config file before starting a node or applying
-applying the file through Operator. A `hardware.model_path` that `serve` would
+the file through Operator. A `hardware.model_path` that `serve` would
 refuse on this machine (relative, missing, or a symlink) is reported as a
 warning rather than an error, because the file may be applied to a different
 node, where that path can exist.
@@ -721,26 +693,6 @@ The JSON report uses this shape:
 Validation checks built-in settings and installed plugin config schemas. Warning
 diagnostics are printed but do not make the command fail; error diagnostics and
 TOML load/parse failures exit nonzero.
-
-
-### `analytics`
-
-Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
-
-Usage:
-
-```bash
-mesh-llm analytics status
-mesh-llm analytics status --json
-mesh-llm analytics enable
-mesh-llm analytics disable
-```
-
-Switches:
-
-- `--json` (`status` only): print machine-readable status.
-
-`enable` and `disable` write `[analytics] enabled` in the configuration.
 
 ### `load`
 
@@ -802,7 +754,7 @@ Subcommands:
 
 - `kv-cache status`: show the configured and effective cache state, root, and used/budget bytes.
 - `kv-cache prune`: evict least-recently-used inactive entries, down to `--target` or, without it, to 85% of the configured disk-cache budget. When the disk cache has no budget, `--target` is required and the request otherwise fails with HTTP 400; use `kv-cache clear` to remove every inactive entry.
-- `kv-cache clear`: remove all inactive entries; inference falls back to cold prefill.
+- `kv-cache clear`: remove inactive entries for one model or, without `--model-identity`, for all models. Inference can fall back to cold prefill.
 
 Switches:
 
@@ -878,16 +830,15 @@ Use this to benchmark model-serving throughput and import prompt corpora. The
 
 #### `benchmark tune`
 
-Tune model-serving settings by running isolated throughput trials against one or
-more local model targets. Trials sweep candidate values and recommend the best
-configuration.
+Download the models first. Tuning runs isolated throughput trials against one
+or more local models and recommends a configuration.
 
 Usage:
 
 ```bash
 mesh-llm benchmark tune
 mesh-llm benchmark tune --model Qwen3-0.6B-Q4_K_M
-mesh-llm benchmark tune --models Qwen3-0.6B-Q4_K_M,gemma-4-31B-it-Q4_K_M
+mesh-llm benchmark tune --models Qwen3-0.6B-Q4_K_M,Qwen3-8B-Q4_K_M
 mesh-llm benchmark tune --model Qwen3-0.6B-Q4_K_M --ctx-sizes 4096,8192 --batch-sizes 512,1024 --ubatch-sizes 256,512
 mesh-llm benchmark tune --model Qwen3-0.6B-Q4_K_M --apply
 mesh-llm benchmark tune --model Qwen3-0.6B-Q4_K_M --apply --replace-existing
@@ -901,7 +852,7 @@ Core tuning switches:
 - `--json`: print machine-readable JSON output.
 - `--apply`: persist the recommended settings to the local config file (`~/.mesh-llm/config.toml`).
 - `--replace-existing`: when persisting, overwrite existing writable recommendation fields instead of preserving current values.
-- `--launch-args`: print the exact `mesh-llm serve` arguments generated by the tune path instead of performing config application.
+- `--launch-args`: run the same trials, then print a `mesh-llm serve` command for the recommended model, context size and device instead of the report. The other settings have no argument, so they follow as comments: a summary to carry over into the model's entry in the config, not lines to uncomment. Writes nothing, so it cannot be combined with `--apply`.
 - `--ctx-sizes <SIZES>`: context sizes to benchmark (comma-separated token counts).
 - `--batch-sizes <SIZES>`: batch sizes to benchmark (comma-separated).
 - `--ubatch-sizes <SIZES>`: micro-batch sizes to benchmark (comma-separated).
@@ -954,6 +905,7 @@ Switches:
 
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--port <PORT>`: mesh-llm API port (default `9337`).
+- `--console <PORT>`: console port for MCP tools (default `3131`).
 
 The exit code follows goose: its own when it exits nonzero (128 + signal when killed), or 1 when the binary is missing. On macOS with Goose.app installed, mesh-llm launches the app detached and cannot observe its exit. A node started for the app keeps running after you close the terminal; mesh-llm prints the command that stops it.
 
@@ -961,12 +913,13 @@ On Windows, the `goose` command comes first. Without it, mesh-llm opens the Goos
 
 ### `claude`
 
-Use this to launch Claude Code already wired to mesh-llm’s OpenAI-compatible endpoint.
+Launch Claude Code with Mesh's Anthropic-compatible Messages API.
 
 Switches:
 
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--port <PORT>`: mesh-llm API port (default `9337`).
+- `--console <PORT>`: console port for MCP tools (default `3131`).
 
 The exit code follows claude: its own when it exits nonzero (128 + signal when killed), or 1 when the binary is missing.
 
@@ -992,8 +945,17 @@ Switches:
 
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--host <HOST|HOST:PORT|URL>`: Pi target host or URL (default `127.0.0.1:9337`). Bare host forms assume `http`, default inference port `9337`, and default management port `3131`.
+- `--write`: update the Mesh provider in `~/.pi/agent/models.json` without launching Pi.
 
 The exit code follows pi: its own when it exits nonzero (128 + signal when killed), or 1 when the binary is missing. With `--write`, only the config write's own success decides the exit.
+
+### `hermes` and `openclaw`
+
+`mesh-llm hermes --write` and `mesh-llm openclaw --write` configure the agent's
+Mesh provider without launching a node or the agent. Both require `--write`.
+Use `--host` to target a running Mesh API, `--model` to select a model,
+`--config-path` for a custom profile, and `--context-length` to set a context
+budget of at least 1024 tokens.
 
 ### `stop`
 
@@ -1031,6 +993,10 @@ Subcommands:
 - `plugins delete <name>`: remove the extracted files and local metadata. The config file is not changed: when it still has a `[[plugin]]` entry of that name, the command says so.
 - `plugins info <name>`: show source, version, target, path, and latest known status. When a node is running (on the `--console` port), also list the operations the plugin publishes there.
 - `plugins search [query]`: search the plugin catalog.
+- `plugins sets list`, `plugins sets show <name>`, and `plugins sets install <name>`:
+  inspect and install named plugin sets.
+- `plugins call <plugin> <operation> --input '<JSON>'`: invoke a running plugin
+  through the local node. Use `--input -` to read JSON from stdin.
 - `plugins list`: list installed, auto-registered, and configured plugins. Each
   row starts with the plugin name. Installed rows carry `version=`, `state=`, and
   `source=`; `state=` is the store's own enabled flag. `kind=runtime` rows are
@@ -1160,8 +1126,8 @@ mesh-llm models show https://huggingface.co/unsloth/gemma-4-31B-it-GGUF
 4. Revision pin:
 
 ```bash
-mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL@main
-mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL@<commit-sha>
+mesh-llm models show unsloth/gemma-4-31B-it-GGUF@main:UD-Q4_K_XL
+mesh-llm models show unsloth/gemma-4-31B-it-GGUF@c1ac76e99d5513b141e8adde7288b85c3f9c32ec:UD-Q4_K_XL
 mesh-llm models show https://huggingface.co/unsloth/gemma-4-31B-it-GGUF/tree/main
 ```
 
@@ -1187,7 +1153,8 @@ SafeTensors and MLX repositories are not served; see
 
 ## Migrating from SafeTensors and MLX serving
 
-MeshLLM serves GGUF models only.
+Use GGUF for language models. Mesh also supports whisper.cpp speech models
+and ONNX bundles for other tasks. See [model discovery](/docs/capabilities/model-discovery/).
 
 - `mesh-llm serve --quant`, `--checkpoint-quantization` and
   `--checkpoint-imatrix` are removed. Convert the checkpoint to GGUF ahead of

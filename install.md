@@ -437,8 +437,16 @@ Those flags are split at spaces, so put an argument that has spaces in double
 or single quotes, backslashes as they are:
 `MESH_LLM_SERVE_ARGS=--auto --model "C:\Program Files\models\model.gguf"`.
 A quote left open stops the service, with the line number in its log.
+
 For a private mesh, write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
-the default location. If `service.env` also sets `MESH_LLM_CONFIG`, the
+the default location. In PowerShell, copy the token, then save it from the
+clipboard, which keeps it out of the command history:
+
+```powershell
+Get-Clipboard | Set-Content "$HOME\.mesh-llm\invite.token"
+```
+
+If `service.env` also sets `MESH_LLM_CONFIG`, the
 default invite file moves beside that config instead, and an explicit
 `MESH_LLM_JOIN_FILE` variable or `--join-file` flag in `MESH_LLM_SERVE_ARGS`
 wins over any default, so set the token only where the governing source
@@ -590,6 +598,8 @@ items unique to splits:
   (`stage_control_unreachable`). On macOS, allow `mesh-llm` for incoming
   connections (System Settings → Network → Firewall → Options) and disable
   stealth mode; a managed/MDM Mac needs the GUI or an MDM policy, not the CLI.
+  Windows 11 needed no change on a local network: a worker whose default firewall
+  blocks inbound connections to `mesh-llm.exe` still received its stage.
 - **Coordinator decode headroom.** The planner budgets weights plus KV but
   reserves no margin for decode-time command buffers, so a node packed to its
   advertised capacity can load and then fail on the first token with an

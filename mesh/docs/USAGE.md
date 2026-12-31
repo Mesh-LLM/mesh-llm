@@ -3,7 +3,7 @@
 Use this operational reference for installation details, setup, service mode,
 model storage, and runtime control.
 
-For command-by-command CLI usage, model resolution rules, and JSON automation examples, see [CLI.md](CLI.md). For the field-by-field `config.toml` reference, see the [canonical configuration reference](https://meshllm.cloud/docs/pages/config-reference/).
+For command-by-command CLI usage, model resolution rules, and JSON automation examples, see [CLI guide](https://meshllm.cloud/docs/reference/cli/). For the field-by-field `config.toml` reference, see the [canonical configuration reference](https://meshllm.cloud/docs/configuration/config-reference/).
 
 ## Installation details
 
@@ -25,9 +25,11 @@ To opt into the latest published prerelease bundle instead:
 curl -fsSL https://meshllm.cloud/install.sh | bash -s -- --pre-release
 ```
 
-The installer puts `mesh-llm` on your `PATH`. After install, run `mesh-llm setup`
-to finish runtime configuration and, on macOS, Linux, and Windows, optionally
-install the background service.
+On macOS and Linux, follow the installer's printed `PATH` instructions.
+On Windows, open a new terminal if the installer updated your user `PATH`.
+If setup didn't run during installation, use `mesh-llm setup` to configure
+the runtime and optionally install the background service. For a foreground
+node, skip the service with `mesh-llm setup --no-service`.
 
 On Windows the installer also adds a **MeshLLM** entry to the Start menu. It
 opens the web console at `http://127.0.0.1:3131/`, starting the node first when
@@ -68,7 +70,8 @@ Requirements:
 - `just`
 - `cmake`
 - Rust toolchain
-- Node.js 24 + npm
+- Node.js 24 and pnpm 10 or newer for the console
+- `sccache` and the [platform linker](../../CONTRIBUTING.md#prerequisites)
 
 Backend-specific notes:
 
@@ -81,18 +84,17 @@ For full build details, see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Common commands
 
-```bash
-mesh-llm setup
-mesh-llm serve --auto
-mesh-llm serve --model Qwen2.5-32B
-mesh-llm serve --join <token>
-mesh-llm serve --discover=my-mesh
-mesh-llm serve --model MiniMax-M2.5-Q4_K_M --mesh-guardrails metrics
-mesh-llm client --auto
-mesh-llm gpus
-mesh-llm discover
-mesh-llm discover --name "my-mesh"
-```
+Choose one startup command per machine. If a node is already running, use
+[local runtime control](#local-runtime-control) to load a model into it.
+
+| Task | Command |
+| --- | --- |
+| Start a model without public discovery | `mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M` |
+| Use another node's model by invite | `mesh-llm client --join-file invite.txt` |
+| Join a public mesh as a client | `mesh-llm client --auto` |
+| Join a public mesh as a serving node | `mesh-llm serve --auto` |
+| Look for a named public mesh | `mesh-llm discover --name "my-mesh"` |
+| Inspect local GPUs | `mesh-llm gpus` |
 
 To pin an inference request to a specific mesh provider, use the HTTP API's
 `x-mesh-target` header alongside the exact model ID. See
@@ -102,12 +104,12 @@ fail-closed behavior, and paid-provider requirements.
 Mesh workflow details live in [MESHES.md](MESHES.md). Big-model split serving
 lives in [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
 
-If you run `mesh-llm` with no arguments, it prints `--help` and exits. It does not start the console or bind ports until you choose a mode.
+If you run `mesh-llm` with no arguments, it prints a short usage summary and exits. Use `mesh-llm --help` for the full reference. It does not start the console or bind ports until you choose a mode.
 Bare `mesh-llm serve` loads startup models from `[[models]]` in `~/.mesh-llm/config.toml`.
 
 ## Benchmark tuning
 
-`mesh-llm benchmark tune` measures local model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, creates temporary per-trial configs, starts isolated local `mesh-llm serve` children, sends OpenAI-compatible chat-completion requests, reports decode tok/s plus setup/readiness/request/shutdown/total timing stats for each context/batch/ubatch/mmap/mlock/flash-attention/speculative-decoding candidate, and keeps trial logs under `target/gpu-tune/`.
+`mesh-llm benchmark tune` measures local model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, creates temporary per-trial configs, starts isolated local `mesh-llm serve` children, sends OpenAI-compatible chat-completion requests, reports decode tok/s plus setup/readiness/request/shutdown/total timing stats for each context/batch/ubatch/mmap/mlock/flash-attention/speculative-decoding candidate, and keeps trial logs in a `mesh-llm-tune` folder in the system temporary directory. The report gives the path of each log.
 
 Benchmark tune reports the raw highest-throughput trial, the Pareto frontier for decode tok/s versus `ctx_size`, and a recommended trial. By default, the recommendation treats candidates within `10.0%` of the raw best decode tok/s as throughput-equivalent, then chooses the largest context window among those candidates. Decode tok/s here is completion tokens over the whole request, prefill included. The readiness request sends a different prompt, so it doesn't put the measured one in the cache. A trial's `prefill` counts show how many prompt tokens were cached anyway and how long the rest took. They're missing when the trial failed or the server didn't report them all, and missing means unknown, not uncached.
 
@@ -128,7 +130,7 @@ mesh-llm benchmark tune --model /models/qwen3-8b.gguf --launch-args
 
 If `--mmap-values` is omitted, benchmark tune tries `auto`, `true`, and `false`. If `--mlock-values` is omitted, it tries `false` and only tries `true` when the current mlock limit can cover the evaluated budget. If `--flash-attention` is omitted, flash attention is not varied during the sweep; when supplied (e.g. `--flash-attention on,off`), trial count doubles and the recommendation applies the best flash attention setting.
 If `--speculative-types` is omitted, benchmark tune uses `auto`: native MTP and the bounded MTP + request-local N-gram cache composite are tried for MTP-looking targets, locally discoverable draft models are tried when available, and a disabled baseline is included for comparison. Use `--speculative-types mtp,mtp-ngram,draft,disabled` to force an explicit speculative sweep, or `--no-speculative-tune` to run only the disabled baseline.
-Use `--apply` to write the recommended settings into `~/.mesh-llm/config.toml`, and combine with `--replace-existing` to overwrite existing writable recommendation fields. `--launch-args` prints generated `mesh-llm serve` arguments for local launch without writing config.
+Use `--apply` to write the recommended settings into `~/.mesh-llm/config.toml`, and combine with `--replace-existing` to overwrite existing writable recommendation fields. `--launch-args` runs the same trials and prints generated `mesh-llm serve` arguments for local launch without writing config, so it cannot be combined with `--apply`.
 Use `--debug-telemetry` when proving speculative decoding behavior: each trial log includes Skippy debug telemetry, including `llama_stage.native_mtp.*` summary attributes for MTP drafted, accepted, rejected, and accept-rate counts.
 
 Use `mesh-llm gpus detect` when you want to refresh the raw hardware fingerprint, bandwidth, and compute hints rather than benchmark model-serving throughput.
@@ -137,7 +139,7 @@ Use `mesh-llm gpus detect` when you want to refresh the raw hardware fingerprint
 
 Use `mesh-llm setup` after the executable is installed. It configures the native runtime and can install the background service on macOS, Linux, and Windows.
 
-See [CLI.md](CLI.md) for the setup flags and the service options.
+See [CLI guide](https://meshllm.cloud/docs/reference/cli/) for the setup flags and the service options.
 
 ## Model catalog
 
@@ -170,6 +172,62 @@ mesh-llm serve --model bartowski/Llama-3.2-3B-Instruct-GGUF/Llama-3.2-3B-Instruc
 mesh-llm serve --gguf ~/my-models/custom-model.gguf
 mesh-llm serve --gguf ~/my-models/qwen3.5-4b.gguf --mmproj ~/my-models/mmproj-BF16.gguf
 ```
+
+### Serve a local GGUF for development
+
+Use `--local-model-only` to test one model directly with Skippy. This starts
+the OpenAI-compatible API at `http://127.0.0.1:9337/v1` without discovery,
+peers, plugins, the console, or the management API.
+
+```sh
+mesh-llm serve --local-model-only --gguf /models/model.gguf
+```
+
+Pass absolute paths to `--gguf`, `--model`, and `--mmproj`. Resolve symlinks
+first, for example with `realpath` on a Hugging Face cache entry. This mode
+can't resolve catalog names or Hugging Face references. The complete model
+must fit within local capacity and any `--max-vram` limit.
+
+For production clients, including tool calls, use regular `mesh-llm serve`.
+It handles request normalization and can route to peers or split a model.
+Use `--headless` to hide the console UI while keeping the management API.
+
+### Serve chat, speech, and embeddings together
+
+Start one node with Qwen3 for chat, Whisper for transcription and MiniLM
+for embeddings. This example works with the v0.81.0 release. Run it in a
+fresh directory with the API and console ports free.
+
+```bash
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin -o ggml-tiny.bin
+
+mesh-llm serve \
+  --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M \
+  --model "$PWD/ggml-tiny.bin" \
+  --model second-state/All-MiniLM-L6-v2-Embedding-GGUF:Q8_0
+```
+
+In a second terminal, list the available models and their operations.
+The OpenAI-compatible `/v1/models` list includes only language models.
+
+```bash
+curl -fsS 'http://127.0.0.1:9337/mesh/v1/models?available=true' \
+  | jq '.data[] | {id, operations}'
+```
+
+Use the ID for each operation on the same listener. The local Whisper file
+can have an ID starting with `local-gguf/sha256-`.
+
+| Operation | Endpoint |
+| --- | --- |
+| `chat` | `POST /v1/chat/completions` |
+| `transcription` | `POST /v1/audio/transcriptions` |
+| `embedding` | `POST /v1/embeddings` |
+
+**ONNX support** arrived after v0.81.0. With a build that supports
+`mesh-llm models search --onnx` and a matching runtime, you can also pass
+an ONNX directory or its primary graph to `--model`. See the
+[Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/004cbf758946916888969a7b29fe263beed1372e/docs-site/content/running-models/onnx.mdx).
 
 ## Startup config
 
@@ -342,7 +400,7 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
 ### Operating modes
 
 - **`serve`** (default, also when the field is absent): the daemon starts mesh
-  gossip, discovery, tunnels, management, owner-control, OpenAI ingress, and
+  gossip, discovery, tunnels, management, OpenAI ingress, and
   plugins before resolving models. Configured and CLI models load eagerly as
   startup intents.
 - **`client`**: read-only safety boundary. The node joins the mesh and routes
@@ -352,7 +410,7 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
   or `on_demand`, or remove the model flags.
 - **`on_demand`**: the daemon starts worker-capable but idle. Configured models
   are preference/candidate metadata, not eager intents. Models load only when
-  explicitly requested through local commands, owner-control lifecycle
+  explicitly requested through local commands, Operator lifecycle
   commands, advisory local demand, or explicit CLI `--model`/`--gguf`
   arguments. Explicit CLI models remain eager startup intents.
 
@@ -405,7 +463,7 @@ With this setting:
   refusal error above.
 
 `runtime.mode = "client"` also stops peer stage loads, but it stops all local
-serving too. Owner-control `load` and `ensure` commands are not affected: they
+serving too. Operator `load` and `ensure` commands are not affected: they
 come from a node with this node's owner key, and they only start models listed
 in this node's config.
 
@@ -423,7 +481,7 @@ the daemon detects host activity and adapts inference admission:
   - `pause_remote` (default): reject new inbound QUIC HTTP and stage transport
     work; local API/OpenAI/plugin work continues.
   - `pause_all`: also reject local OpenAI/plugin model dispatch. Management,
-    owner-control, health, status, and unload/drain remain reachable.
+    health, status, and unload/drain remain reachable.
   - `reduce_priority`: keep admissions open and invoke the best-effort priority
     controller. May surface degraded status on failure.
 - `advertisement`: how to advertise admission state to mesh peers:
@@ -496,11 +554,10 @@ Coexistence is represented by capability booleans (`worker_capable`,
 
 ### Compatibility
 
-Additive defaulted TOML needs no config-version bump. Canonical config still
-travels as TOML. Public `/0` and `/1` ALPN remain unchanged. Owner-control ALPN
-remains unchanged. Old peers treat missing admission as eligible (legacy
-behavior). New lifecycle commands may return typed `CONTROL_UNSUPPORTED` on
-older hosts.
+The new settings have defaults and need no config-version bump. Older
+peers treat missing admission data as eligible. Mesh join, gossip and routing
+remain compatible across versions. For remote administration, see
+[Operator administration](#operator-administration).
 
 The example below shows every configuration section with annotations. All
 sections and fields are optional unless noted. A setting you leave out keeps its
@@ -1307,7 +1364,7 @@ input-grounded output and can be a net loss on freeform prose, so measure the
 target workload rather than assuming an uplift.
 
 For package-authoring rules, see
-[Layer Package Repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md#generation-defaults).
+[Layer Package Repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md).
 For the wire shape of the `generation.speculative_decoding` manifest field, see
 [Skippy Model Package v2 Schema](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/SKIPPY_PACKAGE_V2_SCHEMA.md#generation).
 For strategy diagrams, CLI overrides, and the VerifyWindow telemetry used to
@@ -1489,6 +1546,9 @@ This prints the local GPU inventory with stable IDs, backend device names, VRAM,
 ## Local runtime control
 
 Local hot load and unload target the running daemon on this machine.
+To share a model with another node, start the host with
+[`serve --model`](MESHES.md#create-an-unpublished-mesh-and-join-by-token).
+A local load alone doesn't establish that peers can route to the model.
 
 ```bash
 mesh-llm load Llama-3.2-1B-Instruct-Q4_K_M
@@ -1554,7 +1614,15 @@ configuration. Run `mesh-llm config validate` to see the compatibility warning.
 To check a specific file, run `mesh-llm config validate --config-path ./config.toml`.
 Remove the section and configure the listener in Operator.
 
-Mesh's own console and CLI use local-only loopback routes for their own
-actions: model load and drop, KV cache, and mesh guardrails. Those routes
-require a trusted local caller and the owner-control credential; they are not
-a remote administration surface.
+Mesh checks the owner credential for local model changes, KV cache writes
+and mesh guardrail changes. The CLI reads `owner-control-token-v2` beside
+the owner keystore. For a custom location, set `MESH_LLM_OWNER_CONTROL_TOKEN_FILE`
+to the token file. To unlock **Node configuration** in Operator v0.1.1,
+select that token file in the local console. Keep the keystore private.
+
+### Mixed-version checks
+
+Use the [mixed-version checks](design/TESTING.md#operator-and-mixed-version-mesh-peers)
+to verify routing between releases separately from authenticated administration
+with Operator. Record both Mesh versions, the Operator version and which
+operations succeeded.
