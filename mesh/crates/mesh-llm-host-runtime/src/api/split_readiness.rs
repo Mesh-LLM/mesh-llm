@@ -38,6 +38,8 @@ pub(crate) struct SplitReadinessNodeInput {
     /// stages receive the user's content, so a blocked peer is never a
     /// candidate.
     pub(crate) blocked: bool,
+    /// The peer's host is in use and its activity policy pauses remote work.
+    pub(crate) paused: bool,
     pub(crate) unavailable_channel_models: Vec<String>,
     pub(crate) stage_path: SplitStagePathSnapshot,
 }
@@ -151,6 +153,7 @@ impl MeshApi {
             artifact_transfer_supported: true,
             refuses_peer_model_downloads: false,
             blocked: false,
+            paused: false,
             unavailable_channel_models: Vec::new(),
             stage_path: SplitStagePathSnapshot::unknown(),
         };
@@ -264,6 +267,7 @@ fn peer_readiness_input(
     stage_path: SplitStagePathSnapshot,
     blocked: bool,
 ) -> SplitReadinessNodeInput {
+    let paused = peer.is_paused_for_remote_work();
     SplitReadinessNodeInput {
         node_id: peer.id.to_string(),
         short_node_id: peer.id.fmt_short().to_string(),
@@ -280,6 +284,7 @@ fn peer_readiness_input(
         artifact_transfer_supported: peer.artifact_transfer_supported,
         refuses_peer_model_downloads: peer.refuses_peer_model_downloads,
         blocked,
+        paused,
         unavailable_channel_models: Vec::new(),
         stage_path,
     }
@@ -323,6 +328,10 @@ fn split_node_exclusion_reason(
         && let Some(reason) = split_stage_source_exclusion_reason(model_ref, node)
     {
         return Some(reason);
+    }
+    // Last: a paused peer could take a stage but for the pause.
+    if node.paused {
+        return Some(SplitReadinessExclusionReason::HostPaused);
     }
     None
 }
@@ -654,7 +663,7 @@ fn split_capacity_shortfall_blocker(
     })
 }
 
-const fn split_readiness_exclusion_reason_order() -> [SplitReadinessExclusionReason; 12] {
+const fn split_readiness_exclusion_reason_order() -> [SplitReadinessExclusionReason; 13] {
     [
         SplitReadinessExclusionReason::Blocked,
         SplitReadinessExclusionReason::RequiresChannel,
@@ -665,6 +674,7 @@ const fn split_readiness_exclusion_reason_order() -> [SplitReadinessExclusionRea
         SplitReadinessExclusionReason::StageInventoryEmpty,
         SplitReadinessExclusionReason::MissingModelSource,
         SplitReadinessExclusionReason::StageProtocolGeneration,
+        SplitReadinessExclusionReason::HostPaused,
         SplitReadinessExclusionReason::MissingVram,
         SplitReadinessExclusionReason::MissingModelInterest,
         SplitReadinessExclusionReason::Client,
@@ -815,6 +825,7 @@ enum SplitReadinessExclusionReason {
     Blocked,
     RequiresChannel,
     Client,
+    HostPaused,
     MissingVram,
     MissingModelInterest,
     StageProtocolGeneration,
@@ -832,6 +843,7 @@ impl SplitReadinessExclusionReason {
             Self::Blocked => "blocked",
             Self::RequiresChannel => "requires_channel",
             Self::Client => "client",
+            Self::HostPaused => "host_paused",
             Self::MissingVram => "missing_vram",
             Self::MissingModelInterest => "missing_model_interest",
             Self::StageProtocolGeneration => "stage_protocol_generation",
@@ -851,6 +863,9 @@ impl SplitReadinessExclusionReason {
                 "Unblock this peer, or remove the plugin block, to let it join split serving."
             }
             Self::Client => "Run this peer in serve mode if it should contribute compute.",
+            Self::HostPaused => {
+                "This peer is paused because its host is in use. It can take a stage again once the host is idle."
+            }
             Self::MissingVram => {
                 "This peer offers no memory. Without a GPU, start it with --max-vram <GB>. With one, check that its backend is detected."
             }
@@ -926,6 +941,7 @@ mod tests {
             artifact_transfer_supported: true,
             refuses_peer_model_downloads: false,
             blocked: false,
+            paused: false,
             unavailable_channel_models: Vec::new(),
             stage_path: crate::mesh::SplitStagePathSnapshot::direct(Some(4)),
         }
@@ -1007,6 +1023,34 @@ mod tests {
                 .recommendations
                 .iter()
                 .any(|item| item.contains("--model meshllm/Qwen3-8B-Q4_K_M-layers"))
+        );
+    }
+
+    #[test]
+    fn split_readiness_names_a_paused_peer() {
+        let model = "meshllm/Qwen3-8B-Q4_K_M-layers";
+        let mut peer = node(
+            "peer000000000000000000000000000000000",
+            SplitReadinessNodeRole::Worker,
+            &[model],
+        );
+        peer.available_models = vec![model.to_string()];
+        peer.paused = true;
+        let report = build_split_readiness_report(SplitReadinessInput {
+            model_ref: model.to_string(),
+            local: local_node(&[model]),
+            peers: vec![peer],
+            capacity_advice: Some(advice(ModelTargetCapacityAdviceState::SplitCandidate)),
+            active_topology_count: 0,
+            active_stage_count: 0,
+        });
+
+        assert_eq!(report.verdict, SplitReadinessVerdict::WaitingForPeers);
+        assert_eq!(report.exclusions[0].reason, "host_paused");
+        assert!(
+            report.exclusions[0]
+                .recommendation
+                .contains("its host is in use")
         );
     }
 

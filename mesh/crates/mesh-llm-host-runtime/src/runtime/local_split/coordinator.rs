@@ -371,7 +371,7 @@ impl SplitTopologyCoordinator {
         let pending_eligibility_nodes = split_active_stage_nodes_pending_eligibility(
             &self.active,
             &connected_node_ids,
-            &snapshot.participants,
+            &snapshot.settled(!unavailable_stage_nodes.is_empty()),
             &unavailable_stage_nodes,
         );
         let candidate = if self.topology_locked {
@@ -466,7 +466,7 @@ impl SplitTopologyCoordinator {
         }
     }
 
-    fn replan_candidate(
+    pub(super) fn replan_candidate(
         &self,
         reason: &'static str,
         snapshot: &SplitParticipantSnapshot,
@@ -484,7 +484,7 @@ impl SplitTopologyCoordinator {
             return None;
         }
         if let Some(elected) = split_replan_yields_to(
-            &planned_participants,
+            &snapshot.electorate(&planned_participants),
             self.node.id(),
             self.node.vram_bytes(),
             !unavailable_stage_nodes.is_empty(),
@@ -1314,16 +1314,9 @@ const AUTO_BALANCE_MIN_PREDICTED_GAIN: f64 = 0.10;
 
 impl SplitTopologyCoordinator {
     /// Sample stage busy time and let the performance controller decide.
-    async fn evaluate_auto_balance(&mut self) {
-        if self.auto_balance.is_none() {
+    pub(super) async fn evaluate_auto_balance(&mut self) {
+        let Some(decision) = self.auto_balance_decision().await else {
             return;
-        }
-        let Some(sample) = self.auto_balance_sample().await else {
-            return;
-        };
-        let decision = match self.auto_balance.as_mut() {
-            Some(controller) => controller.observe(sample),
-            None => return,
         };
         match decision {
             super::auto_balance::AutoBalanceDecision::Hold { why } => {
@@ -1350,6 +1343,26 @@ impl SplitTopologyCoordinator {
                     .await;
             }
         }
+    }
+
+    async fn auto_balance_decision(&mut self) -> Option<super::auto_balance::AutoBalanceDecision> {
+        self.auto_balance.as_ref()?;
+        // A move or its rollback gives every stage new layers.
+        if self.has_paused_stage_peer().await {
+            self.auto_balance.as_mut()?.note_paused();
+            return None;
+        }
+        let sample = self.auto_balance_sample().await?;
+        Some(self.auto_balance.as_mut()?.observe(sample))
+    }
+
+    async fn has_paused_stage_peer(&self) -> bool {
+        let peers = self.node.peers().await;
+        self.active.stages.iter().any(|stage| {
+            peers
+                .iter()
+                .any(|peer| peer.id == stage.node_id && peer.is_paused_for_remote_work())
+        })
     }
 
     async fn apply_auto_balance_rollback(

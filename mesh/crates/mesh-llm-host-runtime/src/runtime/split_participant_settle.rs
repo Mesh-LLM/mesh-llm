@@ -214,7 +214,7 @@ impl<'a> SplitEligibilityWait<'a> {
     }
 
     fn snapshot_is_complete(&self, snapshot: &SplitParticipantSnapshot) -> bool {
-        split_membership_node_ids(&snapshot.participants) == self.expected_node_ids
+        split_participants_are_settled(snapshot, &self.expected_node_ids)
     }
 
     fn log_complete(&self, snapshot: &SplitParticipantSnapshot) {
@@ -303,6 +303,19 @@ fn split_membership_signature(participants: &[SplitParticipant]) -> SplitMembers
         .collect()
 }
 
+/// Whether every expected node is a participant or paused by its host's
+/// activity. A paused peer stays paused for minutes, so a start that has enough
+/// other participants doesn't wait for it.
+fn split_participants_are_settled(
+    snapshot: &SplitParticipantSnapshot,
+    expected_node_ids: &[String],
+) -> bool {
+    let with_paused = snapshot.electorate(&snapshot.participants);
+    split_membership_node_ids(&snapshot.participants) == expected_node_ids
+        || (snapshot.participants.len() >= SPLIT_DEFAULT_MIN_PARTICIPANTS
+            && split_membership_node_ids(&with_paused) == expected_node_ids)
+}
+
 fn split_membership_node_ids(participants: &[SplitParticipant]) -> Vec<String> {
     participants
         .iter()
@@ -314,7 +327,8 @@ fn split_membership_node_ids(participants: &[SplitParticipant]) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::runtime::local_package::{
-        SplitParticipantPackageSignal, split_participant_signature,
+        SplitParticipantExclusion, SplitParticipantExclusionReason, SplitParticipantPackageSignal,
+        split_participant_signature,
     };
 
     fn make_id(seed: u8) -> iroh::EndpointId {
@@ -399,6 +413,53 @@ mod tests {
             ]
         );
         assert_ne!(split_participant_signature(&participants), Vec::new());
+    }
+
+    #[test]
+    fn a_start_does_not_wait_for_a_paused_peer_once_two_nodes_can_split() {
+        let expected = split_membership_node_ids(&sorted(vec![
+            participant(1),
+            participant(2),
+            participant(3),
+        ]));
+        let snapshot = |participants, paused, reason| SplitParticipantSnapshot {
+            participants: sorted(participants),
+            excluded: vec![SplitParticipantExclusion {
+                node_id: make_id(3),
+                reason,
+            }],
+            paused,
+            pairwise_rtt: Default::default(),
+        };
+        let host_paused = SplitParticipantExclusionReason::HostPaused;
+
+        assert!(split_participants_are_settled(
+            &snapshot(
+                vec![participant(1), participant(2)],
+                vec![participant(3)],
+                host_paused,
+            ),
+            &expected,
+        ));
+        // A peer that is only slow to answer may still join.
+        assert!(!split_participants_are_settled(
+            &snapshot(
+                vec![participant(1), participant(2)],
+                Vec::new(),
+                SplitParticipantExclusionReason::StageControlUnreachable,
+            ),
+            &expected,
+        ));
+        // One node is no split: the pause may end before the timeout.
+        assert!(!split_participants_are_settled(
+            &snapshot(vec![participant(1)], vec![participant(3)], host_paused),
+            &split_membership_node_ids(&sorted(vec![participant(1), participant(3)])),
+        ));
+    }
+
+    fn sorted(mut participants: Vec<SplitParticipant>) -> Vec<SplitParticipant> {
+        participants.sort_by_key(|participant| participant.node_id.to_string());
+        participants
     }
 
     #[test]

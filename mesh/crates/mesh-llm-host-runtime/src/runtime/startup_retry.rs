@@ -36,8 +36,8 @@ fn split_participants_are_still_converging(message: &str) -> bool {
         || message.contains("split_capacity_shortfall")
         || message.contains("canonical coordinator")
         || message.contains("coordinator lease was superseded")
-        || (message.contains("split topology lock stage")
-            && message.contains("matched 0 eligible nodes"))
+        // A node that a topology lock or the config names isn't there yet, or is paused.
+        || message.contains("matched 0 eligible nodes")
 }
 
 fn split_control_transport_failed(message: &str) -> bool {
@@ -83,6 +83,9 @@ mod tests {
     fn missing_locked_participant_is_retryable() {
         assert!(is_retryable_split_start_failure(
             "split topology lock stage 3 selector \"worker\" matched 0 eligible nodes; available: local"
+        ));
+        assert!(is_retryable_split_start_failure(
+            "configured topology stage 1 selector matched 0 eligible nodes; available: local"
         ));
     }
 

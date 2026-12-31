@@ -281,6 +281,11 @@ behind the `openai-endpoint` plugin, counts as another program. A peer's request
 to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
 itself. On such a node, use `reduce_priority` or leave the policy off.
 
+While a node is paused by `pause_remote` or `pause_all`, a peer that starts a
+split gives it no stage. The peer has to see the pause, so this needs an
+`advertisement` that shares the state. The node still starts its own splits, and
+a stage it already runs keeps running.
+
 Inspect and temporarily override the detector:
 
 ```bash

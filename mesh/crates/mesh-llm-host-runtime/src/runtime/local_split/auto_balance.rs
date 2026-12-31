@@ -135,6 +135,8 @@ const TRIAL_MAX_DEFERRED_WINDOWS: u32 = 3;
 pub(super) struct AutoBalanceController {
     config: AutoBalanceControllerConfig,
     last: Option<AutoBalanceSample>,
+    /// `last` was taken before a pause: it only tells which split was running.
+    paused_since_last: bool,
     imbalanced_windows: u32,
     cooldown_until: Option<Instant>,
     trial: Option<Trial>,
@@ -145,6 +147,7 @@ impl AutoBalanceController {
         Self {
             config,
             last: None,
+            paused_since_last: false,
             imbalanced_windows: 0,
             cooldown_until: None,
             trial: None,
@@ -153,6 +156,7 @@ impl AutoBalanceController {
 
     /// Feed the latest cumulative counters and get a decision.
     pub(super) fn observe(&mut self, sample: AutoBalanceSample) -> AutoBalanceDecision {
+        let resuming = std::mem::take(&mut self.paused_since_last);
         let Some(last) = self.last.as_ref() else {
             self.last = Some(sample);
             return AutoBalanceDecision::Hold {
@@ -170,6 +174,12 @@ impl AutoBalanceController {
             self.imbalanced_windows = 0;
             return AutoBalanceDecision::Hold {
                 why: "topology changed; new window",
+            };
+        }
+        if resuming {
+            self.last = Some(sample);
+            return AutoBalanceDecision::Hold {
+                why: "first sample after a pause",
             };
         }
         let elapsed = sample.at.saturating_duration_since(last.at);
@@ -266,6 +276,17 @@ impl AutoBalanceController {
         self.trial = None;
         self.last = None;
         self.cooldown_until = Some(at + self.config.cooldown);
+    }
+
+    /// A stage host is in use, so its busy time says little about the split.
+    /// Measure from the end of the pause, an open trial included.
+    pub(super) fn note_paused(&mut self) {
+        if self.last.is_none() {
+            // Nothing would tell whether the split was replaced meanwhile.
+            self.trial = None;
+        }
+        self.paused_since_last = true;
+        self.imbalanced_windows = 0;
     }
 }
 
@@ -511,6 +532,57 @@ mod tests {
                 observed: 12.0,
             }
         );
+    }
+
+    #[test]
+    fn a_pause_keeps_the_trial_and_drops_the_time_it_took() {
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let mut controller = AutoBalanceController::new(config());
+        controller.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        controller.observe(sample(at(0), 12, 0, (0.0, 0.0), 0.0));
+        controller.note_paused();
+
+        assert_eq!(
+            controller.observe(sample(at(60), 12, 60, (0.99, 0.10), 12.0)),
+            AutoBalanceDecision::Hold {
+                why: "first sample after a pause"
+            }
+        );
+        assert!(matches!(
+            controller.observe(sample(at(120), 12, 120, (0.88, 0.86), 31.0)),
+            AutoBalanceDecision::Accept { .. }
+        ));
+    }
+
+    #[test]
+    fn a_trial_paused_before_its_first_sample_is_dropped() {
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let mut controller = AutoBalanceController::new(config());
+        controller.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        controller.note_paused();
+        controller.observe(sample(at(60), 24, 60, (0.90, 0.80), 12.0));
+        assert!(matches!(
+            controller.observe(sample(at(120), 24, 120, (0.90, 0.80), 12.0)),
+            AutoBalanceDecision::Hold { .. }
+        ));
+    }
+
+    #[test]
+    fn a_split_replaced_during_a_pause_ends_the_open_trial() {
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let mut controller = AutoBalanceController::new(config());
+        controller.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        controller.observe(sample(at(0), 12, 0, (0.0, 0.0), 0.0));
+        controller.note_paused();
+        // Slower than the trial's baseline, but on layers it never measured.
+        controller.observe(sample(at(60), 24, 60, (0.90, 0.80), 12.0));
+        assert!(matches!(
+            controller.observe(sample(at(120), 24, 120, (0.90, 0.80), 12.0)),
+            AutoBalanceDecision::Hold { .. }
+        ));
     }
 
     #[test]

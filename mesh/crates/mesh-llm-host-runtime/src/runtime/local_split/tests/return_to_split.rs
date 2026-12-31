@@ -81,6 +81,7 @@ fn snapshot(node: &Node, peer: u8) -> SplitParticipantSnapshot {
             participant(peer),
         ],
         excluded: Vec::new(),
+        paused: Vec::new(),
         pairwise_rtt: Default::default(),
     }
 }
@@ -262,4 +263,57 @@ fn a_larger_node_with_another_copy_of_the_model_does_not_hold_the_return() {
     assert_eq!(elects_another(unverified, true), None);
     assert_eq!(elects_another(unreachable, true), Some(larger.node_id));
     assert_eq!(elects_another(mismatch, false), Some(larger.node_id));
+}
+
+/// A paused peer with more memory elects itself, so the coordinator leaves the
+/// next plan to it, as it does for any larger peer.
+#[tokio::test]
+async fn a_replan_yields_to_a_larger_peer_that_is_paused() {
+    let mut node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    node.vram_bytes = 48_000_000_000;
+    let (event_tx, _events) = tokio::sync::mpsc::channel(1);
+    let split = split_on(&node, &ReturnRetryGate::default(), event_tx);
+    let mut seen = snapshot(&node, 2);
+    assert!(split.replan_candidate("test", &seen, &[]).is_some());
+
+    seen.paused = vec![SplitParticipant::new(make_id(3), 96_000_000_000, None)];
+    assert!(split.replan_candidate("test", &seen, &[]).is_none());
+}
+
+/// Moving layers would load a new stage on the paused peer, and the time its
+/// host took would count in the next measure.
+#[tokio::test]
+async fn auto_balance_starts_a_new_window_after_a_stage_peer_was_paused() {
+    use super::super::auto_balance::{
+        AutoBalanceController, AutoBalanceDecision, AutoBalanceSample,
+    };
+
+    let mut node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    node.vram_bytes = 48_000_000_000;
+    let (event_tx, _events) = tokio::sync::mpsc::channel(1);
+    let mut split = split_on(&node, &ReturnRetryGate::default(), event_tx);
+    let sample = AutoBalanceSample {
+        at: std::time::Instant::now(),
+        stages: Vec::new(),
+        decode_tokens: 0,
+    };
+    let mut peer = split_test_peer(2, MODEL, true);
+    node.insert_test_peer(peer.clone()).await;
+
+    for (state, why) in [
+        (None, "window not yet full"),
+        (
+            Some(crate::proto::node::InferenceAdmissionState::RemotePaused),
+            "first sample after a pause",
+        ),
+    ] {
+        peer.inference_admission_state = state;
+        node.insert_test_peer(peer.clone()).await;
+        let mut controller = AutoBalanceController::new(Default::default());
+        controller.observe(sample.clone());
+        split.auto_balance = Some(controller);
+        split.evaluate_auto_balance().await;
+        let decision = split.auto_balance.as_mut().unwrap().observe(sample.clone());
+        assert_eq!(decision, AutoBalanceDecision::Hold { why });
+    }
 }
