@@ -65,8 +65,11 @@ impl DeliveredCount {
         // a count below one token per frame covers the text only if it runs:
         // Skippy splits a token over chunks when its text may begin a stop
         // sequence.
-        let covers_chunk =
-            tokens >= self.content_frames || matches!(self.chunk_counts, ChunkCounts::Running(_));
+        let covers_chunk = match self.chunk_counts {
+            ChunkCounts::Running(_) => true,
+            ChunkCounts::Constant(_) => tokens >= self.content_frames,
+            ChunkCounts::None | ChunkCounts::Unreliable => false,
+        };
         if usage_only || (has_content && covers_chunk) {
             self.watermark_tokens = Some(tokens);
             self.frames_since_watermark = 0;
@@ -198,6 +201,34 @@ mod tests {
         delivered.observe(&chunk(" three"));
         delivered.observe(&counted_chunk(" four", 3));
         assert_eq!(delivered.covering_tokens(), None);
+    }
+
+    /// The last count here is not below one token per chunk, so only the chunk
+    /// before it shows that the backend does not keep a running count.
+    #[test]
+    fn a_count_after_an_unreliable_one_covers_nothing() {
+        let went_back = [Some(40), Some(2)];
+        let first_missing = [None, Some(2)];
+        let first_zero = [Some(0), Some(2)];
+        let mut streams = [went_back, first_missing, first_zero].map(|counts| {
+            let mut delivered = DeliveredCount::default();
+            for tokens in counts {
+                delivered.observe(&tokens.map_or_else(|| chunk("x"), |n| counted_chunk("x", n)));
+            }
+            delivered
+        });
+        assert_eq!(
+            streams.map(|delivered| delivered.covering_tokens()),
+            [None; 3]
+        );
+        // A usage-only frame does not depend on the counts on the chunks.
+        for delivered in &mut streams {
+            delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 41}}));
+        }
+        assert_eq!(
+            streams.map(|delivered| delivered.covering_tokens()),
+            [Some(41); 3]
+        );
     }
 
     #[test]
