@@ -175,6 +175,25 @@ async fn prepare_resolved_plugin(
     )
     .await?;
 
+    let attestation_target = plugin_attestation_target(&resolved.source);
+    let attestation_result = mesh_llm_system::attestation::fetch_and_verify_github_attestation(
+        release_client.http_client(),
+        &verified_sha256,
+        &attestation_target,
+        mesh_llm_system::attestation::AttestationPolicy::from_env()?,
+    )
+    .await;
+    if let Err(err) = attestation_result {
+        let _ = fs::remove_file(&archive_path);
+        return Err(err).with_context(|| {
+            format!(
+                "verify GitHub attestation for plugin {} ({})",
+                resolved.plugin_name,
+                resolved.source.repo_slug()
+            )
+        });
+    }
+
     progress.report(PluginProgressEvent::Extracting {
         asset: asset.name.clone(),
     });
@@ -276,6 +295,13 @@ impl PlacementWithMetadata {
             changed: true,
         }
     }
+}
+
+pub(crate) fn plugin_attestation_target(
+    source: &crate::source_ref::GitHubPluginSource,
+) -> mesh_llm_system::attestation::AttestationTarget {
+    mesh_llm_system::attestation::AttestationTarget::repo_any_workflow(source.repo_slug())
+        .with_accepted_repo(source.canonical_repo_slug())
 }
 
 #[cfg(test)]

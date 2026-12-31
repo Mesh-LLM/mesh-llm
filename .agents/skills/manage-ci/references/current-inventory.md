@@ -72,7 +72,7 @@ website job, to pass in the fresh pinned run before merging.
 | `swift_sdk` | `macos-15` / Depot | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU | Kotlin SDK native libraries |
 | `node_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU, `windows-2022` / Depot 8 vCPU | Both Node SDK builds, installed tarball checks, embedded addon archives and client npm tarballs with per-target checksums |
-| `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
+| `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`) and attests build provenance for release archives and `release-assets.sha256` (`id-token: write`, `attestations: write`); skipped for a canary |
 | `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
 | `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |
 

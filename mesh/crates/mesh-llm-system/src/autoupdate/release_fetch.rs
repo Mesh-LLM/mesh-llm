@@ -629,10 +629,11 @@ async fn install_native_runtime_after_update(
 // Only the non-Windows `install_native_runtime_after_update` calls this.
 #[cfg(not(windows))]
 async fn download_optional_url(url: &str, path: &Path, expected_sha256: &str) -> Result<bool> {
-    let response = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
         .build()
-        .context("Build optional release download HTTP client")?
+        .context("Build optional release download HTTP client")?;
+    let response = client
         .get(url)
         .header("User-Agent", "mesh-llm")
         .send()
@@ -649,16 +650,44 @@ async fn download_optional_url(url: &str, path: &Path, expected_sha256: &str) ->
         .with_context(|| format!("Read optional release asset body from {url}"))?;
     verify_release_asset_bytes(&bytes, expected_sha256)
         .with_context(|| format!("Verify optional release asset {url}"))?;
+    verify_release_asset_attestation(&client, url, expected_sha256).await?;
     std::fs::write(path, &bytes)
         .with_context(|| format!("Write optional release asset {}", path.display()))?;
     Ok(true)
 }
 
+async fn verify_release_asset_attestation(
+    client: &reqwest::Client,
+    url: &str,
+    expected_sha256: &str,
+) -> Result<()> {
+    let target = crate::attestation::AttestationTarget::repo_workflow_ref(
+        release_repo(),
+        ".github/workflows/release.yml",
+        "refs/heads/main",
+    );
+    crate::attestation::fetch_and_verify_github_attestation(
+        client,
+        expected_sha256,
+        &target,
+        crate::attestation::AttestationPolicy::from_env()?,
+    )
+    .await
+    .with_context(|| {
+        format!(
+            "Verify GitHub attestation for release asset {url} \
+             (if this installation is older than a Sigstore key rotation, reinstall with the install script)"
+        )
+    })?;
+    Ok(())
+}
+
 async fn download_url(url: &str, path: &Path, expected_sha256: &str) -> Result<()> {
-    let response = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(300))
         .build()
-        .context("Build release download HTTP client")?
+        .context("Build release download HTTP client")?;
+    let response = client
         .get(url)
         .header("User-Agent", "mesh-llm")
         .send()
@@ -672,6 +701,7 @@ async fn download_url(url: &str, path: &Path, expected_sha256: &str) -> Result<(
         .with_context(|| format!("Read release asset body from {url}"))?;
     verify_release_asset_bytes(&bytes, expected_sha256)
         .with_context(|| format!("Verify release asset {url}"))?;
+    verify_release_asset_attestation(&client, url, expected_sha256).await?;
     std::fs::write(path, &bytes)
         .with_context(|| format!("Write release asset {}", path.display()))?;
     Ok(())
