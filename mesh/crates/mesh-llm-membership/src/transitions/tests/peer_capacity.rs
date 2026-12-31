@@ -138,6 +138,8 @@ fn transitive_peer_update_drops_the_cached_memory_when_the_capacity_moves() {
 
     // The same relay with the unchanged capacity keeps the block.
     existing.memory = Some(advertised);
+    existing.vram_bytes = advertised.usable_bytes;
+    ann.vram_bytes = advertised.usable_bytes;
     apply_transitive_ann(&mut existing, &ann.addr, &ann, test_endpoint_id(0xee), NOW);
     assert_eq!(existing.memory, Some(advertised));
 }
@@ -180,19 +182,86 @@ fn two_gpus() -> PeerAnnouncement {
     ann
 }
 
-#[test]
-fn a_relay_cannot_reorder_measured_gpus_after_direct_contact_expires() {
+fn stale_worker(direct: &PeerAnnouncement) -> MembershipState {
     let mut state = MembershipState::default();
-    let direct = two_gpus();
     let id = direct.addr.id;
-    state.insert_new_direct_peer(
-        id,
-        direct.addr.clone(),
-        &direct,
-        OwnershipSummary::default(),
-    );
+    state.insert_new_direct_peer(id, direct.addr.clone(), direct, OwnershipSummary::default());
     state.peers.get_mut(&id).unwrap().last_seen =
         Instant::now() - Duration::from_secs(PEER_STALE_SECS + 1);
+    state
+}
+
+#[test]
+fn a_relay_can_lower_usable_memory_but_cannot_replace_hardware_or_host_limits() {
+    let gb = 1_000_000_000;
+    for (system_ram, offload, relayed_offload) in [
+        (Some(8 * gb), 2 * gb, 0),
+        (Some(8 * gb), 2 * gb, 12 * gb),
+        (None, 0, 12 * gb),
+    ] {
+        let mut direct = two_gpus();
+        let hardware = AdvertisedMemory {
+            system_ram_bytes: system_ram,
+            ram_offload_bytes: offload,
+            ..direct.memory.unwrap()
+        };
+        direct.memory = Some(hardware);
+        let mut state = stale_worker(&direct);
+        let mut relay = test_announcement(None);
+        relay.gpu_vram = Some((24 * gb).to_string());
+        for budget in [direct.vram_bytes, 7 * gb] {
+            relay.vram_bytes = budget;
+            relay.memory = Some(AdvertisedMemory {
+                total_bytes: 24 * gb,
+                reserved_bytes: gb,
+                platform_reserve_bytes: gb,
+                configured_reserve_bytes: 22 * gb - budget,
+                usable_bytes: budget,
+                system_ram_bytes: Some(32 * gb),
+                ram_offload_bytes: relayed_offload,
+                ..Default::default()
+            });
+            let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &relay) else {
+                panic!("expected a stale peer update");
+            };
+            let forwarded = announcement_from_peer(&peer);
+            assert_eq!(forwarded.gpu_vram, direct.gpu_vram);
+            assert_eq!(forwarded.vram_bytes, budget);
+            assert_eq!(
+                forwarded.memory,
+                Some(AdvertisedMemory {
+                    usable_bytes: budget,
+                    configured_reserve_bytes: direct.vram_bytes - budget,
+                    ..hardware
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_relay_cannot_restore_a_reduced_usable_share_at_the_same_vram_budget() {
+    let direct = two_gpus();
+    let mut state = stale_worker(&direct);
+    let mut relay = direct.clone();
+    let mut reduced = direct.memory.unwrap();
+    reduced.usable_bytes -= 500_000_000;
+    reduced.configured_reserve_bytes += 500_000_000;
+    for reported in [Some(reduced), Some(reduced), direct.memory, None] {
+        relay.memory = reported;
+        let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &relay) else {
+            panic!("expected a stale peer update");
+        };
+        assert_eq!(peer.vram_bytes, direct.vram_bytes);
+        assert_eq!(peer.memory, Some(reduced));
+    }
+}
+
+#[test]
+fn a_relay_cannot_reorder_measured_gpus_after_direct_contact_expires() {
+    let direct = two_gpus();
+    let mut state = stale_worker(&direct);
+    let id = direct.addr.id;
 
     let mut relay = direct.clone();
     relay.gpu_name = Some("B,A".into());
@@ -258,6 +327,7 @@ fn a_relay_only_peer_cannot_keep_rates_from_a_previous_inventory() {
     ann.gpu_name = Some("B,A".into());
     ann.gpu_vram = Some("8000000000,4000000000".into());
     ann.gpu_reserved_bytes = None;
+    ann.memory = None;
     ann.gpu_mem_bandwidth_gbps = None;
     ann.gpu_compute_tflops_fp32 = None;
     ann.gpu_compute_tflops_fp16 = None;
@@ -266,6 +336,7 @@ fn a_relay_only_peer_cannot_keep_rates_from_a_previous_inventory() {
     };
     assert_eq!(peer.gpu_name, ann.gpu_name);
     assert_eq!(peer.gpu_vram, ann.gpu_vram);
+    assert!(peer.memory.is_none());
     assert!(peer.gpu_reserved_bytes.is_none());
     assert!(peer.gpu_mem_bandwidth_gbps.is_none());
     assert!(peer.gpu_compute_tflops_fp32.is_none());

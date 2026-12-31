@@ -361,32 +361,37 @@ fn replace_gpu_inventory(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
 }
 
 fn merge_relayed_capacity(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
-    // The pin, budget and inventory describe a single device selection.
-    // A stale direct peer can receive relayed updates while still admitted.
-    // Only that worker may replace its pinned snapshot or release the pin.
-    if existing.is_admitted()
-        && (ann.vram_bytes > existing.vram_bytes
-            || existing.memory.is_none_or(|m| m.worker_device_pinned))
-    {
+    if !existing.is_admitted() {
+        // The breakdown and the indexed GPU fields belong to one snapshot.
+        replace_gpu_inventory(existing, ann);
+        existing.memory = ann.memory;
+        existing.vram_bytes = ann.vram_bytes;
         return;
     }
-    let changed = existing.vram_bytes != ann.vram_bytes;
+
+    // Only the worker can disclose or unpin its memory, or raise its budget.
+    let Some(direct) = existing.memory.as_mut() else {
+        return;
+    };
+    if direct.worker_device_pinned || ann.vram_bytes > existing.vram_bytes {
+        return;
+    }
+    if let Some(reported) = ann.memory {
+        // Keep physical memory and host limits from the worker. In particular,
+        // a zero offload share would remove a nonzero limit on CPU stages.
+        let usable = direct
+            .usable_bytes
+            .min(reported.usable_bytes)
+            .min(ann.vram_bytes);
+        direct.configured_reserve_bytes = direct
+            .configured_reserve_bytes
+            .saturating_add(direct.usable_bytes - usable);
+        direct.usable_bytes = usable;
+    } else if ann.vram_bytes != existing.vram_bytes {
+        // A legacy relay supplied a different budget without a breakdown.
+        existing.memory = None;
+    }
     existing.vram_bytes = ann.vram_bytes;
-    // A relay can lower the aggregate budget, but only the worker can
-    // replace its directly reported inventory or restore a withdrawn rate.
-    if !existing.is_admitted() {
-        replace_gpu_inventory(existing, ann);
-    }
-    match ann.memory {
-        Some(mut memory) => {
-            memory.worker_device_pinned &= !existing.is_admitted();
-            existing.memory = Some(memory);
-        }
-        // A legacy relay may strip the breakdown. Keep it only for the
-        // budget it described.
-        None if changed => existing.memory = None,
-        None => {}
-    }
 }
 
 pub fn update_existing_direct_peer(
