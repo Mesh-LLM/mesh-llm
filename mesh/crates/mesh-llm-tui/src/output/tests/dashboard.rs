@@ -625,6 +625,192 @@ pub(super) fn startup_lifecycle_transitions_pending_partial_ready_failed() {
     assert!(failed_dashboard.contains("mesh=failed"));
 }
 
+fn startup_failure_after(state: &mut DashboardState, event: OutputEvent) -> Option<String> {
+    state.reduce(DashboardAction::OutputEvent(event));
+    let lifecycle = state.startup_lifecycle();
+    assert_eq!(
+        lifecycle.failure.is_some(),
+        lifecycle.phase == StartupLifecyclePhase::Failed
+    );
+    lifecycle.failure.clone()
+}
+
+fn runtime_ready_event() -> OutputEvent {
+    OutputEvent::RuntimeReady {
+        api_url: "http://localhost:9337".to_string(),
+        console_url: Some("http://localhost:3131".to_string()),
+        api_port: 9337,
+        console_port: Some(3131),
+        models_count: Some(1),
+        pi_command: None,
+        goose_command: None,
+    }
+}
+
+#[test]
+pub(super) fn startup_failure_ends_when_the_failed_component_reports_ready() {
+    let mut discovery = DashboardState::default();
+    let failure = startup_failure_after(
+        &mut discovery,
+        OutputEvent::DiscoveryFailed {
+            message: "Nostr auto-discovery failed".to_string(),
+            detail: Some("relay timeout".to_string()),
+        },
+    );
+    assert!(failure.is_some());
+    let failure = startup_failure_after(
+        &mut discovery,
+        OutputEvent::DiscoveryJoined {
+            mesh: "poker-night".to_string(),
+        },
+    );
+    assert_eq!(failure, None);
+
+    let mut api = DashboardState::default();
+    startup_failure_after(
+        &mut api,
+        OutputEvent::ApiStarting {
+            url: "http://localhost:9337".to_string(),
+        },
+    );
+    let failure = startup_failure_after(
+        &mut api,
+        OutputEvent::Error {
+            message: "a relay closed the connection".to_string(),
+            context: None,
+        },
+    );
+    assert!(failure.is_some());
+    let failure = startup_failure_after(
+        &mut api,
+        OutputEvent::ApiReady {
+            url: "http://localhost:9337".to_string(),
+        },
+    );
+    assert_eq!(failure, None);
+}
+
+#[test]
+pub(super) fn runtime_ready_ends_the_failures_that_are_not_of_a_model() {
+    for event in [
+        OutputEvent::Error {
+            message: "a relay closed the connection".to_string(),
+            context: None,
+        },
+        OutputEvent::DiscoveryFailed {
+            message: "Nostr auto-discovery failed".to_string(),
+            detail: Some("relay timeout".to_string()),
+        },
+        OutputEvent::LlamaStartupFailed {
+            model: None,
+            http_port: 9338,
+            ctx_size: None,
+            log_path: None,
+            detail: "not enough memory".to_string(),
+        },
+    ] {
+        let mut state = DashboardState::default();
+        assert!(startup_failure_after(&mut state, event.clone()).is_some());
+        assert_eq!(
+            startup_failure_after(&mut state, runtime_ready_event()),
+            None
+        );
+        assert_eq!(
+            state.startup_lifecycle().phase,
+            StartupLifecyclePhase::Ready,
+            "{event:?}"
+        );
+        let rendered = render_dashboard_text(&state);
+        assert!(!rendered.contains("failure="), "{event:?}: {rendered}");
+    }
+}
+
+fn model_failure_event(model: &str) -> OutputEvent {
+    OutputEvent::Error {
+        message: format!("Failed to start model {model}: not enough memory"),
+        context: Some(format!("model={model}")),
+    }
+}
+
+fn model_ready_event(model: &str) -> OutputEvent {
+    OutputEvent::ModelReady {
+        model: model.to_string(),
+        internal_port: Some(9338),
+        role: None,
+    }
+}
+
+#[test]
+pub(super) fn the_failure_of_a_model_ends_only_when_that_model_is_ready() {
+    let mut state = DashboardState::default();
+    let failure = startup_failure_after(&mut state, model_failure_event("Qwen3-32B"));
+    assert!(failure.is_some());
+    for event in [model_ready_event("Qwen3-8B"), runtime_ready_event()] {
+        assert_eq!(
+            startup_failure_after(&mut state, event.clone()),
+            failure,
+            "{event:?}"
+        );
+    }
+    let failure = startup_failure_after(&mut state, model_ready_event("Qwen3-32B"));
+    assert_eq!(failure, None);
+    assert_eq!(
+        state.startup_lifecycle().phase,
+        StartupLifecyclePhase::Ready
+    );
+}
+
+#[test]
+pub(super) fn the_failure_of_a_model_ends_when_the_user_loads_or_unloads_it() {
+    let failed = || {
+        let mut state = DashboardState::default();
+        startup_failure_after(&mut state, model_failure_event("Qwen3-32B"));
+        assert!(startup_failure_after(&mut state, runtime_ready_event()).is_some());
+        state
+    };
+
+    let mut loaded = failed();
+    for (row, still_failed) in [("Qwen3-8B", true), ("Qwen3-32B", false)] {
+        loaded.reduce(DashboardAction::SnapshotUpdated(DashboardSnapshot {
+            loaded_model_rows: vec![sample_model_row(row, 9338)],
+            ..DashboardSnapshot::default()
+        }));
+        let failure = &loaded.startup_lifecycle().failure;
+        assert_eq!(failure.is_some(), still_failed, "{row}");
+    }
+
+    let mut unloaded = failed();
+    for (model, still_failed) in [("Qwen3-8B", true), ("Qwen3-32B", false)] {
+        let event = info_event(format!("Unloaded managed model '{model}'"));
+        let failure = startup_failure_after(&mut unloaded, event);
+        assert_eq!(failure.is_some(), still_failed, "{model}");
+    }
+}
+
+#[test]
+pub(super) fn the_failure_on_screen_is_one_that_is_left() {
+    let mut state = DashboardState::default();
+    let first = startup_failure_after(&mut state, model_failure_event("Qwen3-32B"));
+    startup_failure_after(&mut state, model_failure_event("Qwen3-8B"));
+    let failure = startup_failure_after(&mut state, model_ready_event("Qwen3-8B"));
+    assert_eq!(failure, first);
+
+    startup_failure_after(
+        &mut state,
+        OutputEvent::DiscoveryFailed {
+            message: "Nostr auto-discovery failed".to_string(),
+            detail: None,
+        },
+    );
+    let failure = startup_failure_after(
+        &mut state,
+        OutputEvent::DiscoveryJoined {
+            mesh: "poker-night".to_string(),
+        },
+    );
+    assert_eq!(failure, first);
+}
+
 #[test]
 pub(super) fn startup_lifecycle_keeps_runtime_ready_as_final_edge() {
     let mut state = DashboardState::default();

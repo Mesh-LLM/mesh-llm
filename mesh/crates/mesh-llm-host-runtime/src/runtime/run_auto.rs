@@ -1433,6 +1433,7 @@ pub(super) async fn spawn_run_auto_startup_model_tasks(ctx: RunAutoStartupTasksC
             profile: primary_startup_model
                 .map(|model| model.profile.clone())
                 .unwrap_or_default(),
+            readiness_index: 0,
             stop_tx: primary_stop_tx,
             task: primary_task,
             lifecycle: primary_lifecycle,

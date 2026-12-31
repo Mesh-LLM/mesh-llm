@@ -4,7 +4,7 @@ use super::{
     DashboardSnapshot, LlamaInstanceKind, ModelProgressStatus, OutputLevel,
     PRETTY_DASHBOARD_PANEL_COUNT, PRETTY_DASHBOARD_REQUEST_MAX_WINDOW_SECS,
     PRETTY_DASHBOARD_REQUEST_WINDOW_BUCKETS, PRETTY_TUI_STARTUP_HISTORY_LIMIT, RuntimeStatus,
-    format_invite_mesh_label,
+    format_invite_mesh_label, model_names_match,
 };
 use std::collections::{BTreeSet, VecDeque};
 use tokio::time::Instant;
@@ -63,6 +63,43 @@ impl Default for StartupComponentState {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum StartupComponent {
+    Mesh,
+    Api,
+    Console,
+    LlamaServer,
+    ModelReadiness,
+}
+
+impl StartupComponent {
+    const ALL: [Self; 5] = [
+        Self::Mesh,
+        Self::Api,
+        Self::Console,
+        Self::LlamaServer,
+        Self::ModelReadiness,
+    ];
+}
+
+/// Stays on screen until its component recovers. The failure of a model waits
+/// for that model: another one that gets ready does not end it, nor does the
+/// node.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct StartupFailure {
+    component: StartupComponent,
+    model: Option<String>,
+    text: String,
+}
+
+impl StartupFailure {
+    fn is_of_model(&self, model: &str) -> bool {
+        self.model
+            .as_deref()
+            .is_some_and(|failed| model_names_match(failed, model))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StartupLifecycleState {
     pub phase: StartupLifecyclePhase,
@@ -72,6 +109,8 @@ pub struct StartupLifecycleState {
     pub llama_server: StartupComponentState,
     pub model_readiness: StartupComponentState,
     pub(super) boot_started: bool,
+    pub(super) failures: Vec<StartupFailure>,
+    /// The text of the latest of `failures`.
     pub(super) failure: Option<String>,
 }
 
@@ -92,6 +131,7 @@ impl Default for StartupLifecycleState {
             llama_server: StartupComponentState::default(),
             model_readiness: StartupComponentState::default(),
             boot_started: false,
+            failures: Vec::new(),
             failure: None,
         }
     }
@@ -119,14 +159,17 @@ impl StartupLifecycleState {
         component.detail = detail.or_else(|| component.detail.clone());
     }
 
+    /// A component that reports ready after a failure has recovered, so the
+    /// failure and its detail go away.
     pub(super) fn update_component_ready(
         component: &mut StartupComponentState,
         detail: Option<String>,
     ) {
-        if !matches!(component.phase, StartupLifecyclePhase::Failed) {
-            component.phase = StartupLifecyclePhase::Ready;
-            component.detail = detail.or_else(|| component.detail.clone());
+        if matches!(component.phase, StartupLifecyclePhase::Failed) {
+            component.detail = None;
         }
+        component.phase = StartupLifecyclePhase::Ready;
+        component.detail = detail.or_else(|| component.detail.clone());
     }
 
     pub(super) fn update_component_failed(
@@ -145,10 +188,7 @@ impl StartupLifecycleState {
 
     pub(super) fn finalize_for_runtime_ready(&mut self, api_url: &str, console_url: Option<&str>) {
         self.boot_started = true;
-        let mesh_detail = self.mesh.detail.clone();
-        let llama_detail = self.llama_server.detail.clone();
-        let model_detail = self.model_readiness.detail.clone();
-        Self::update_component_ready(&mut self.mesh, mesh_detail);
+        Self::update_component_ready(&mut self.mesh, None);
         Self::update_component_ready(&mut self.api, Some(format!("API ready at {api_url}")));
         if let Some(url) = console_url {
             Self::update_component_ready(
@@ -156,52 +196,124 @@ impl StartupLifecycleState {
                 Some(format!("console ready at {url}")),
             );
         }
-        if !matches!(
-            self.llama_server.phase,
-            StartupLifecyclePhase::Failed | StartupLifecyclePhase::ShuttingDown
-        ) {
-            Self::update_component_ready(
-                &mut self.llama_server,
-                llama_detail.or_else(|| Some("embedded runtime ready".to_string())),
-            );
+        if !matches!(self.llama_server.phase, StartupLifecyclePhase::ShuttingDown) {
+            Self::update_component_ready(&mut self.llama_server, None);
+            self.llama_server
+                .detail
+                .get_or_insert_with(|| "embedded runtime ready".to_string());
         }
-        if matches!(
-            self.model_readiness.phase,
-            StartupLifecyclePhase::Starting | StartupLifecyclePhase::Partial
-        ) {
-            Self::update_component_ready(&mut self.model_readiness, model_detail);
+        self.failures.retain(|failure| {
+            failure.model.is_some() || failure.component != StartupComponent::ModelReadiness
+        });
+        if !self.has_failed_model()
+            && matches!(
+                self.model_readiness.phase,
+                StartupLifecyclePhase::Starting
+                    | StartupLifecyclePhase::Partial
+                    | StartupLifecyclePhase::Failed
+            )
+        {
+            Self::update_component_ready(&mut self.model_readiness, None);
         }
         self.recompute_phase(true, false);
     }
 
+    /// An error that names nothing marks what is starting, or the mesh.
     pub(super) fn mark_failure(&mut self, detail: String) {
         self.boot_started = true;
-        self.failure = Some(detail.clone());
-        let target = if matches!(
-            self.model_readiness.phase,
-            StartupLifecyclePhase::Starting | StartupLifecyclePhase::Partial
-        ) {
-            &mut self.model_readiness
-        } else if matches!(
-            self.llama_server.phase,
-            StartupLifecyclePhase::Starting | StartupLifecyclePhase::Partial
-        ) {
-            &mut self.llama_server
-        } else if matches!(
-            self.api.phase,
-            StartupLifecyclePhase::Starting | StartupLifecyclePhase::Partial
-        ) {
-            &mut self.api
-        } else if matches!(
-            self.console.phase,
-            StartupLifecyclePhase::Starting | StartupLifecyclePhase::Partial
-        ) {
-            &mut self.console
-        } else {
-            &mut self.mesh
-        };
-        Self::update_component_failed(target, Some(detail));
+        let component = [
+            StartupComponent::ModelReadiness,
+            StartupComponent::LlamaServer,
+            StartupComponent::Api,
+            StartupComponent::Console,
+        ]
+        .into_iter()
+        .find(|component| {
+            matches!(
+                self.component(*component).phase,
+                StartupLifecyclePhase::Starting | StartupLifecyclePhase::Partial
+            )
+        })
+        .unwrap_or(StartupComponent::Mesh);
+        self.record_failure(component, None, detail.clone(), detail);
         self.recompute_phase(false, false);
+    }
+
+    pub(super) fn mark_model_failed(&mut self, model: &str, detail: String) {
+        self.boot_started = true;
+        self.record_failure(
+            StartupComponent::ModelReadiness,
+            Some(model),
+            detail.clone(),
+            detail,
+        );
+        self.recompute_phase(false, false);
+    }
+
+    /// Keeps `text` for the screen, in place of what the same component or the
+    /// same model said before.
+    pub(super) fn record_failure(
+        &mut self,
+        component: StartupComponent,
+        model: Option<&str>,
+        text: String,
+        component_detail: String,
+    ) {
+        self.failures.retain(|failure| match model {
+            Some(model) => !failure.is_of_model(model),
+            None => failure.component != component || failure.model.is_some(),
+        });
+        self.failures.push(StartupFailure {
+            component,
+            model: model.map(str::to_string),
+            text,
+        });
+        Self::update_component_failed(self.component_mut(component), Some(component_detail));
+    }
+
+    pub(super) fn mark_model_ready(&mut self, model: &str) {
+        self.end_model_failure(model);
+        if !self.has_failed_model() {
+            Self::update_component_ready(
+                &mut self.model_readiness,
+                Some(format!("model {model} ready")),
+            );
+        }
+    }
+
+    /// Returns whether this model had failed.
+    pub(super) fn end_model_failure(&mut self, model: &str) -> bool {
+        let failures = self.failures.len();
+        self.failures.retain(|failure| !failure.is_of_model(model));
+        let had_failed = self.failures.len() < failures;
+        if had_failed && !self.has_failed_model() {
+            Self::update_component_ready(&mut self.model_readiness, None);
+        }
+        had_failed
+    }
+
+    fn has_failed_model(&self) -> bool {
+        self.failures.iter().any(|failure| failure.model.is_some())
+    }
+
+    fn component(&self, component: StartupComponent) -> &StartupComponentState {
+        match component {
+            StartupComponent::Mesh => &self.mesh,
+            StartupComponent::Api => &self.api,
+            StartupComponent::Console => &self.console,
+            StartupComponent::LlamaServer => &self.llama_server,
+            StartupComponent::ModelReadiness => &self.model_readiness,
+        }
+    }
+
+    fn component_mut(&mut self, component: StartupComponent) -> &mut StartupComponentState {
+        match component {
+            StartupComponent::Mesh => &mut self.mesh,
+            StartupComponent::Api => &mut self.api,
+            StartupComponent::Console => &mut self.console,
+            StartupComponent::LlamaServer => &mut self.llama_server,
+            StartupComponent::ModelReadiness => &mut self.model_readiness,
+        }
     }
 
     pub(super) fn mark_shutting_down(&mut self) {
@@ -219,17 +331,19 @@ impl StartupLifecycleState {
             self.phase = StartupLifecyclePhase::ShuttingDown;
             return;
         }
-        if self.failure.is_some()
-            || [
-                &self.mesh,
-                &self.api,
-                &self.console,
-                &self.llama_server,
-                &self.model_readiness,
-            ]
-            .iter()
-            .any(|component| matches!(component.phase, StartupLifecyclePhase::Failed))
-        {
+        let failed = StartupComponent::ALL
+            .into_iter()
+            .filter(|component| {
+                matches!(
+                    self.component(*component).phase,
+                    StartupLifecyclePhase::Failed
+                )
+            })
+            .collect::<Vec<_>>();
+        self.failures
+            .retain(|failure| failed.contains(&failure.component));
+        self.failure = self.failures.last().map(|failure| failure.text.clone());
+        if !failed.is_empty() {
             self.phase = StartupLifecyclePhase::Failed;
             return;
         }

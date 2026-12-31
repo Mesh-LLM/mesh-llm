@@ -330,6 +330,23 @@ mod native_family_mapping {
         }
     }
 
+    /// Load and unload facts name their model only when a Rust load operation
+    /// owns it. Draft models and split stages open without one, so nothing would
+    /// ever report the end of their load: a made-up name here would stay in the
+    /// reduced state as a model that is still loading, or unloading.
+    fn native_owned_model_data(event: &RuntimeEvent) -> FactData {
+        let registered = native_identities()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .model_operations
+            .contains_key(&event.model_id);
+        let mut data = native_fact_data(event);
+        if !registered {
+            data.scope.model_id = None;
+        }
+        data
+    }
+
     fn native_severity(event: &RuntimeEvent) -> Severity {
         match event.kind {
             RuntimeEventKind::DiagnosticFatalFailure
@@ -447,13 +464,13 @@ mod native_family_mapping {
             | RuntimeEventKind::ModelLoadAuxComponentReady => {
                 RuntimeFact::ModelLoading(ModelLoadingFact::with_data(
                     ModelLoadingEventKind::ModelLoadPhaseChanged,
-                    native_fact_data(event),
+                    native_owned_model_data(event),
                 ))
             }
             RuntimeEventKind::ModelLoadMemoryAllocated => {
                 RuntimeFact::ModelLoading(ModelLoadingFact::with_data(
                     ModelLoadingEventKind::ModelMemoryAllocationSummary,
-                    native_fact_data(event),
+                    native_owned_model_data(event),
                 ))
             }
             RuntimeEventKind::KvInitialized => {
@@ -573,7 +590,7 @@ mod native_family_mapping {
             RuntimeEventKind::UnloadStarted => {
                 RuntimeFact::ModelUnloading(ModelUnloadingFact::with_data(
                     ModelUnloadingEventKind::UnloadStarted,
-                    native_fact_data(event),
+                    native_owned_model_data(event),
                 ))
             }
             RuntimeEventKind::UnloadCompleted => {
@@ -585,7 +602,11 @@ mod native_family_mapping {
             RuntimeEventKind::UnloadFailed => {
                 RuntimeFact::ModelUnloading(ModelUnloadingFact::with_data(
                     ModelUnloadingEventKind::UnloadFailed,
-                    native_terminal_failure_data(event, ReasonCode::InternalRuntimeFailure),
+                    FactData {
+                        outcome: Some(Outcome::Failure),
+                        reason: Some(ReasonCode::InternalRuntimeFailure),
+                        ..native_owned_model_data(event)
+                    },
                 ))
             }
             RuntimeEventKind::UnloadForced => {
@@ -597,7 +618,7 @@ mod native_family_mapping {
             RuntimeEventKind::UnloadSessionDraining => {
                 RuntimeFact::ModelUnloading(ModelUnloadingFact::with_data(
                     ModelUnloadingEventKind::SessionDrainingStarted,
-                    native_fact_data(event),
+                    native_owned_model_data(event),
                 ))
             }
             RuntimeEventKind::ModelOpenStarted
@@ -1167,6 +1188,67 @@ mod native_runtime_events_tests {
             "a StateTransition-class native fact must never consume a reservation slot"
         );
         assert!(engine.published_kinds().contains(&"device_ready"));
+        clear_runtime_event_engine();
+    }
+
+    #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
+    fn only_a_load_with_a_rust_operation_adds_a_model_row() {
+        // The identity registry is process-global: use ids no other test
+        // touches.
+        const UNREGISTERED: u64 = 0x7a11_0000_0000_0011;
+        const REGISTERED: u64 = 0x7a11_0000_0000_0012;
+        let engine = install_test_engine();
+        let submit = |native_model_id: u64, kinds: &[RuntimeEventKind]| {
+            for (kind, sequence) in kinds.iter().zip(1..) {
+                let mut native_event = event(*kind, sequence);
+                native_event.model_id = native_model_id;
+                let fact = native_family_fact(&native_event).expect("model kinds map");
+                submit_native_family_fact(&engine, fact);
+            }
+            engine.drain();
+        };
+        let load = [
+            RuntimeEventKind::ModelLoadPhaseChanged,
+            RuntimeEventKind::ModelLoadTokenizerReady,
+            RuntimeEventKind::ModelLoadMemoryAllocated,
+        ];
+        let model_ids = || {
+            engine
+                .reducer_snapshot()
+                .domain()
+                .models()
+                .into_iter()
+                .map(|model| model.id)
+                .collect::<Vec<_>>()
+        };
+
+        submit(UNREGISTERED, &load);
+        assert!(
+            engine
+                .published_kinds()
+                .contains(&"model_load_phase_changed"),
+            "the observation must still reach the stream"
+        );
+        assert_eq!(model_ids(), Vec::<String>::new());
+        for unload in [
+            RuntimeEventKind::UnloadStarted,
+            RuntimeEventKind::UnloadSessionDraining,
+            RuntimeEventKind::UnloadFailed,
+        ] {
+            submit(UNREGISTERED, &[unload]);
+            assert_eq!(model_ids(), Vec::<String>::new(), "{unload:?}");
+        }
+
+        register_native_model_operation(
+            REGISTERED,
+            Some(LogicalModelId::new("registered-model").expect("valid model id")),
+            OperationScope::root_only(OperationId::new()),
+        );
+        submit(REGISTERED, &load);
+        assert_eq!(model_ids(), vec!["registered-model".to_string()]);
+        submit(REGISTERED, &[RuntimeEventKind::UnloadStarted]);
+        assert_eq!(model_ids(), vec!["registered-model".to_string()]);
         clear_runtime_event_engine();
     }
 

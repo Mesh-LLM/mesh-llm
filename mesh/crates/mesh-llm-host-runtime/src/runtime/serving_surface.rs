@@ -1267,6 +1267,7 @@ pub(super) fn spawn_additional_model_task(
         ManagedModelController {
             model_name: extra_name,
             profile: extra_model.profile.clone(),
+            readiness_index,
             stop_tx: extra_stop_tx,
             task: extra_task,
             lifecycle: extra_lifecycle,

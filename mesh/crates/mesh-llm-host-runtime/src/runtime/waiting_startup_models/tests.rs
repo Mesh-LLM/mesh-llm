@@ -421,14 +421,12 @@ async fn a_model_that_had_to_wait_starts_next_to_the_others() {
     assert_eq!(ctx.node.requested_models().await, expected);
 }
 
-#[tokio::test]
-async fn an_unload_also_ends_the_wait_of_another_profile() {
-    let mut node = WaitingNode::new().await;
-    let (mut ctx, _) = node.context();
+fn loaded_model(profile: &str) -> ManagedModelController {
     let (stop_tx, mut stop_rx) = watch::channel(false);
-    let loaded = ManagedModelController {
+    ManagedModelController {
         model_name: MODEL.into(),
-        profile: "gaming".into(),
+        profile: profile.into(),
+        readiness_index: 0,
         stop_tx,
         task: tokio::spawn(async move {
             let _ = stop_rx.changed().await;
@@ -438,8 +436,34 @@ async fn an_unload_also_ends_the_wait_of_another_profile() {
             1,
         ))),
         port: Default::default(),
-    };
-    ctx.managed_models.insert("runtime-1".into(), loaded);
+    }
+}
+
+#[tokio::test]
+async fn an_unloaded_model_does_not_make_the_runtime_ready() {
+    let mut node = WaitingNode::new().await;
+    let (mut ctx, _) = node.context();
+    ctx.startup_ready_reporter.expect_models(2);
+    let ready = ctx
+        .startup_ready_reporter
+        .mark_ready_and_build_event(0, MODEL);
+    assert!(ready.is_none(), "another model is still loading");
+    ctx.managed_models
+        .insert("runtime-1".into(), loaded_model(""));
+
+    run_auto_handle_model_intent(&mut ctx, unload()).await;
+
+    assert!(ctx.managed_models.is_empty());
+    let ready = ctx.startup_ready_reporter.mark_failed_and_build_event(1);
+    assert!(ready.is_none(), "no model is left: {ready:?}");
+}
+
+#[tokio::test]
+async fn an_unload_also_ends_the_wait_of_another_profile() {
+    let mut node = WaitingNode::new().await;
+    let (mut ctx, _) = node.context();
+    ctx.managed_models
+        .insert("runtime-1".into(), loaded_model("gaming"));
 
     run_auto_handle_model_intent(&mut ctx, unload()).await;
 
