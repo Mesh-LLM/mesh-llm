@@ -467,6 +467,7 @@ async fn begin_exchange(
         &mut stream,
         &request.request_id.as_uuid().to_string(),
         &request.exchange_id(),
+        None,
     );
     if let Some(status) = result.error_status() {
         let written = proxy::send_plugin_denial_observed(
