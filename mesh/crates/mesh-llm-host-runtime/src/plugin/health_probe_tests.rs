@@ -123,7 +123,8 @@ async fn probe_http_endpoint_without_ca_bundle_child() {
         &format!("http://{addr}"),
         Some("openai_compatible"),
     )
-    .await;
+    .await
+    .expect("models list readable");
     assert!(
         record.available,
         "loopback plain-HTTP plugin health probe should succeed without CA certs or proxy: {record:?}"

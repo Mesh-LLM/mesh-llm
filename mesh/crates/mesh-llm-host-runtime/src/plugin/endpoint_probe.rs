@@ -45,64 +45,75 @@ fn build_health_probe_client(
     reqwest::Client::builder().timeout(timeout).build()
 }
 
+/// A 2xx answer whose model list couldn't be read: the endpoint is up, but
+/// which models it serves is unknown.
+#[derive(Debug)]
+pub(super) struct UnreadableModels {
+    pub(super) detail: String,
+}
+
 pub(super) async fn probe_openai_compatible_http_endpoint_for_protocol(
     address: &str,
     protocol: Option<&str>,
-) -> EndpointHealthRecord {
+) -> std::result::Result<EndpointHealthRecord, UnreadableModels> {
     let models_url = match endpoint_models_url(address) {
         Some(url) => url,
         None => {
-            return EndpointHealthRecord {
+            return Ok(EndpointHealthRecord {
                 state: "unhealthy".into(),
                 available: false,
                 detail: Some(format!("invalid endpoint address '{address}'")),
                 models: Vec::new(),
                 ..Default::default()
-            };
+            });
         }
     };
 
     let client = match build_health_probe_client(&models_url, std::time::Duration::from_secs(3)) {
         Ok(client) => client,
         Err(err) => {
-            return EndpointHealthRecord {
+            return Ok(EndpointHealthRecord {
                 state: "unhealthy".into(),
                 available: false,
                 detail: Some(format!("build health probe client: {err}")),
                 models: Vec::new(),
                 ..Default::default()
-            };
+            });
         }
     };
 
     match client.get(models_url.clone()).send().await {
         Ok(response) if response.status().is_success() => {
-            let detail = Some(format!("GET {} -> {}", models_url, response.status()));
+            let status = response.status();
+            let body = response
+                .json::<Value>()
+                .await
+                .map_err(|err| UnreadableModels {
+                    detail: format!("GET {models_url} -> {status}, unreadable body: {err}"),
+                })?;
             let mut record = EndpointHealthRecord {
                 state: "healthy".into(),
                 available: true,
-                detail,
+                detail: Some(format!("GET {models_url} -> {status}")),
                 ..Default::default()
             };
-            if let Ok(body) = response.json::<Value>().await {
-                read_model_listing(&mut record, &body, protocol);
-            }
-            record
+            read_model_listing(&mut record, &body, protocol);
+            Ok(record)
         }
-        Ok(response) => EndpointHealthRecord {
+        Ok(response) => Ok(EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: Some(format!("GET {} -> {}", models_url, response.status())),
             models: Vec::new(),
             ..Default::default()
-        },
-        Err(err) => EndpointHealthRecord {
+        }),
+        Err(err) => Ok(EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: Some(format!("GET {} failed: {}", models_url, err)),
             models: Vec::new(),
             ..Default::default()
-        },
+        }),
     }
 }
 
@@ -228,7 +239,9 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     async fn probe_openai_compatible_http_endpoint(address: &str) -> EndpointHealthRecord {
-        probe_openai_compatible_http_endpoint_for_protocol(address, None).await
+        probe_openai_compatible_http_endpoint_for_protocol(address, None)
+            .await
+            .expect("models list readable")
     }
 
     #[test]
@@ -273,6 +286,23 @@ mod tests {
         assert!(model_matches_protocol(&depth, Some("depth_estimation_v1")));
         assert!(!model_matches_protocol(&depth, Some("transcription_v1")));
         assert!(!model_matches_protocol(&depth, Some("openai_compatible")));
+    }
+
+    #[test]
+    fn task_endpoints_keep_entries_of_their_own_class() {
+        let ocr = json!({"id":"ocr", "workload_class":"document_ocr", "availability":"ready"});
+        let clip =
+            json!({"id":"clip", "workload_class":"image_text_similarity", "availability":"ready"});
+        assert!(model_matches_protocol(&ocr, Some("document_ocr_v1")));
+        assert!(model_matches_protocol(
+            &clip,
+            Some("image_text_similarity_v1")
+        ));
+        assert!(!model_matches_protocol(&clip, Some("document_ocr_v1")));
+        assert!(!model_matches_protocol(
+            &ocr,
+            Some("image_text_similarity_v1")
+        ));
     }
 
     #[test]
@@ -346,6 +376,19 @@ mod tests {
                 .contains("503 Service Unavailable")
         );
         assert_eq!(requests.load(Ordering::SeqCst), 1);
+
+        handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn openai_http_endpoint_probe_reports_an_unreadable_body() {
+        let (address, handle, _) =
+            spawn_fake_models_server(vec![("200 OK", "<html>not json</html>")]).await;
+
+        let unreadable = probe_openai_compatible_http_endpoint_for_protocol(&address, None)
+            .await
+            .expect_err("an HTML body is no model list");
+        assert!(unreadable.detail.contains("unreadable body"));
 
         handle.await.unwrap();
     }
