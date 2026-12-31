@@ -944,16 +944,13 @@ async fn chat_existing_template_kwargs_survive_forwarding_rewrite() {
 
     assert_eq!(forwarded["max_tokens"], serde_json::json!(32));
     assert!(forwarded.get("max_completion_tokens").is_none());
-    // Skippy 0.80.16 normalizes a forwarded Chat request with its serving
-    // policy: an explicit `reasoning_effort` is written into the template
-    // kwargs and decides `enable_thinking`, while kwargs the request did not
-    // name (here `custom`) survive untouched.
+    // Preserve the caller's opt-out and unrelated template options.
     assert_eq!(
         forwarded["chat_template_kwargs"],
         serde_json::json!({
             "custom": "kept",
-            "enable_thinking": true,
-            "reasoning_effort": "low"
+            "enable_thinking": false,
+            "reasoning_effort": "none"
         })
     );
 }
@@ -1717,5 +1714,43 @@ fn loopback_accepts_docker_bridge_and_rejects_duplicate_authorities() {
             "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n{extra}\r\n\r\n"
         );
         assert!(!trusted_openai_headers(ip, raw.as_bytes()));
+    }
+}
+
+#[tokio::test]
+async fn forwarding_preserves_opt_out_and_leaves_implicit_budgets_to_the_server() {
+    for (extra, thinking, budget) in [
+        (
+            serde_json::json!({"reasoning_effort":"high","enable_thinking":false}),
+            false,
+            None,
+        ),
+        (serde_json::json!({"reasoning_effort":"low"}), true, None),
+        (serde_json::json!({"enable_thinking":true}), true, None),
+        (
+            serde_json::json!({"reasoning_effort":"high","reasoning":{"max_tokens":512}}),
+            true,
+            Some(512),
+        ),
+    ] {
+        let mut body = serde_json::json!({
+            "model":"qwen", "messages":[{"role":"user","content":"hi"}], "max_tokens":4096
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let body = body.to_string();
+        let raw = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let request = read_request_from_parts(vec![raw.into_bytes()]).await;
+        let forwarded = parse_json_body_from_http_request(&request.raw).unwrap();
+        assert_eq!(
+            forwarded["chat_template_kwargs"]["enable_thinking"],
+            thinking
+        );
+        assert_eq!(forwarded["reasoning"]["max_tokens"].as_u64(), budget);
     }
 }

@@ -828,9 +828,11 @@ reasoning_budget  = "auto"   # integer, low/medium/high, auto, or unrestricted
 #   prefill_assistant, chat_template_kwargs
 
 # When max_tokens remains unset, Mesh caps output at min(8192, context left
-# after the prompt). For reasoning-capable chat templates, an omitted/auto
-# reasoning budget resolves to min(4096, half the effective output cap).
-# low/medium/high map to 1024/4096/8192 and also clamp to half the output cap.
+# after the prompt). When thinking is enabled and no budget is set, Skippy
+# defaults to 8192 reasoning tokens. Configured low/medium/high budgets map
+# to 1024/4096/8192. A chat request's reasoning_effort controls the template
+# and leaves the serving node's budget in effect. With no explicit budget
+# or reasoning.enabled flag, enable_thinking=false overrides the effort.
 # Numeric budgets are explicit; 0 ends thinking immediately and unrestricted
 # removes only the reasoning cap. Explicit request fields override model config,
 # which overrides package profiles, which override these fallbacks.

@@ -1121,6 +1121,7 @@ async fn rewrite_request_body_for_forwarding(
         outcome.request_object_request_ids =
             inline_responses_input_objects(body_json, plugin_manager).await?;
     }
+    let opted_out = super::legacy_reasoning_budget::preserve_thinking_opt_out(path, body_json);
     let prepared = (|| -> Result<()> {
         let continuation = response_continuation
             .unwrap_or_else(skippy_inference_api::responses::ResponseContinuation::disabled);
@@ -1152,7 +1153,7 @@ async fn rewrite_request_body_for_forwarding(
             return Err(error);
         }
     };
-    let mut changed = normalization.changed;
+    let mut changed = opted_out || normalization.changed;
     if let Some(rewritten_path) = normalization.rewritten_path {
         outcome.request_path = rewritten_path;
     }
