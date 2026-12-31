@@ -103,9 +103,9 @@ impl Node {
             Some(state) => *state,
             None => super::startup::load_config_state(config_path)?,
         };
-        let dns_fallback = config_state_init.config().network.effective_dns_fallback();
+        let network = &config_state_init.config().network;
         let (endpoint, public_addr) =
-            bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind, dns_fallback).await?;
+            bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind, network).await?;
 
         let (peer_change_tx, peer_change_rx) = watch::channel(0usize);
         let (tunnel_tx, tunnel_rx) = tokio::sync::mpsc::channel(256);
@@ -146,7 +146,8 @@ impl Node {
             public_addr,
             quic_bind,
             relay_policy: relay.policy,
-            dns_fallback,
+            dns_fallback: network.effective_dns_fallback(),
+            port_mapping: network.port_mapping_enabled(),
             owner_keypair,
             local_mesh_requirements,
             state: Arc::new(Mutex::new(MembershipState::default())),
@@ -392,9 +393,16 @@ async fn bind_discoverable_endpoint(
     secret_key: SecretKey,
     relay: RelayConfig<'_>,
     quic_bind: QuicBindSelection,
-    dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
+    network: &mesh_llm_config::NetworkConfig,
 ) -> Result<(Endpoint, Option<crate::mesh::stun::PublicAddr>)> {
-    let endpoint = bind_mesh_endpoint(secret_key, relay, quic_bind, dns_fallback).await?;
+    let endpoint = bind_mesh_endpoint(
+        secret_key,
+        relay,
+        quic_bind,
+        network.effective_dns_fallback(),
+        network.port_mapping_enabled(),
+    )
+    .await?;
     if relay.policy.uses_relay() {
         // Ensure invite tokens can include the relay; sinkholed networks still
         // proceed with direct UDP after the bounded wait.
