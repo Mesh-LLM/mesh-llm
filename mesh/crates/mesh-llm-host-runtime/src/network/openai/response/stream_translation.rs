@@ -343,6 +343,18 @@ pub(super) async fn write_captured_sse_event(
         .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))
 }
 
+/// Pass on a backend's keep-alive when `received`. It keeps the client and the
+/// proxies in between from giving up during a long prompt, and it is the only
+/// write in that time, so the only way to learn that the client left.
+pub(super) async fn relay_keep_alive(tcp_stream: &mut ClientStream, received: bool) -> Result<()> {
+    if received {
+        response_adapter::write_chunked_sse_keep_alive(tcp_stream)
+            .await
+            .map_err(super::common::RelayIoError::DownstreamWrite)?;
+    }
+    Ok(())
+}
+
 async fn write_incomplete_chat_error(
     stream: &mut ClientStream,
     capture: &mut Option<OpenAiStreamArtifactCapture>,
@@ -751,6 +763,109 @@ mod tests {
         assert_eq!(errors[0]["error"]["code"], "upstream_stream_incomplete");
         assert_eq!(errors[0]["error"]["type"], "server_error");
         assert_eq!(body.matches("partial").count(), 1);
+    }
+
+    /// While a backend reads a long prompt, keep-alives are all it sends. Each
+    /// relay passes them on right away, and the failed write ends the request
+    /// once the client has left.
+    #[tokio::test]
+    async fn keep_alives_reach_the_client_and_reveal_that_it_left() {
+        use crate::network::openai::response::chat_stream::relay_chat_protocol_stream;
+        use crate::network::openai::response::common::RelayIoError;
+        use skippy_inference_api::responses::ResponseContinuation;
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        const LIMIT: Duration = Duration::from_secs(10);
+        let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+        for relay in ["chat", "messages", "responses"] {
+            let (mut upstream, mut reader) = tokio::io::duplex(1024);
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let task = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut client = ClientStream::from(socket);
+                let probe = ResponseProbe {
+                    buffered: header.to_vec(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                };
+                let policy = ResponseRetryPolicy::next_target_available(false);
+                let observer = OpenAiRouteObserver::default();
+                let id = RequestId::new();
+                match relay {
+                    "chat" => {
+                        relay_normalized_chat_completion_stream(
+                            &mut client,
+                            &mut reader,
+                            probe,
+                            policy,
+                            None,
+                            observer,
+                            id,
+                        )
+                        .await
+                    }
+                    "messages" => {
+                        relay_chat_protocol_stream(
+                            &mut client,
+                            &mut reader,
+                            probe,
+                            policy,
+                            None,
+                            observer,
+                            true,
+                            id,
+                        )
+                        .await
+                    }
+                    _ => {
+                        let turn = test_turn_with(ResponseContinuation::default());
+                        relay_translated_responses_stream(
+                            &mut client,
+                            &mut reader,
+                            probe,
+                            policy,
+                            None,
+                            observer,
+                            id,
+                            Some(turn),
+                        )
+                        .await
+                    }
+                }
+            });
+
+            let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+            upstream.write_all(b":\n\n").await.unwrap();
+            let mut seen = Vec::new();
+            tokio::time::timeout(LIMIT, async {
+                while !seen.ends_with(b"\r\n3\r\n:\n\n\r\n") {
+                    assert_ne!(client.read_buf(&mut seen).await.unwrap(), 0, "{relay}");
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{relay}: the keep-alive never reached the client"));
+
+            drop(client);
+            let result = tokio::time::timeout(LIMIT, async {
+                // The first write after the client left can still succeed.
+                while upstream.write_all(b": reading\n\n").await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                task.await.unwrap()
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{relay}: the relay never noticed that the client left"));
+            assert!(
+                matches!(
+                    result.as_ref().unwrap_err().downcast_ref(),
+                    Some(RelayIoError::DownstreamWrite(_))
+                ),
+                "{relay}: {result:?}"
+            );
+        }
     }
 
     /// Drive the Responses-API translated stream over raw upstream SSE bytes.

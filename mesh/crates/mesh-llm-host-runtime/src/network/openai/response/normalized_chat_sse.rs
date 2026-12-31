@@ -1,5 +1,6 @@
 //! Extract SSE events from the HTTP entity, across arbitrary read and chunk boundaries.
 use crate::network::openai::response::raw_stream_inspector::BodyFraming;
+use crate::network::openai::response::sse_frames::{frame_data, is_keep_alive};
 use anyhow::{Result, ensure};
 
 const FRAME_LIMIT: usize = 8 * 1024 * 1024;
@@ -10,6 +11,7 @@ pub(super) struct ChatFrames {
     partial_char: Vec<u8>,
     start: usize,
     scan: usize,
+    keep_alive: bool,
 }
 
 impl ChatFrames {
@@ -20,6 +22,7 @@ impl ChatFrames {
             partial_char: Vec::new(),
             start: 0,
             scan: 0,
+            keep_alive: false,
         }
     }
 
@@ -49,6 +52,7 @@ impl ChatFrames {
             if let Some(data) = frame_data(frame) {
                 return Ok(Some(data));
             }
+            self.keep_alive |= is_keep_alive(frame);
         }
         if self.start > 0 {
             self.carry.drain(..self.start);
@@ -62,6 +66,11 @@ impl ChatFrames {
         Ok(None)
     }
 
+    /// Whether a keep-alive came since the last call.
+    pub(super) fn take_keep_alive(&mut self) -> bool {
+        std::mem::take(&mut self.keep_alive)
+    }
+
     pub(super) fn is_cut(&self, read_failed: bool) -> bool {
         self.framing.is_cut(read_failed)
     }
@@ -70,15 +79,6 @@ impl ChatFrames {
 fn check_size(bytes: usize) -> Result<()> {
     ensure!(bytes <= FRAME_LIMIT, "upstream SSE frame exceeds 8 MiB");
     Ok(())
-}
-
-fn frame_data(frame: &str) -> Option<String> {
-    let lines = frame
-        .lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .map(str::trim_start)
-        .collect::<Vec<_>>();
-    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// Append `bytes` to `text`. A character cut by the end of `bytes` waits in

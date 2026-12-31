@@ -8,7 +8,8 @@ use super::probe::{
     response_is_event_stream, try_parse_response_headers,
 };
 use super::relay::{relay_error_response, relay_success_response};
-use super::stream_translation::{StreamedChatAssembly, write_captured_sse_event};
+use super::sse_frames::{frame_data, is_keep_alive};
+use super::stream_translation::{StreamedChatAssembly, relay_keep_alive, write_captured_sse_event};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::network::openai::client_stream::ClientStream;
 use anyhow::{Result, anyhow};
@@ -87,6 +88,22 @@ impl ChatProtocolRelayState {
             done_seen: false,
             first_chunk_seen: false,
             upstream_error_seen: false,
+        }
+    }
+
+    async fn relay_frame(
+        &mut self,
+        tcp_stream: &mut ClientStream,
+        response_capture: &mut Option<OpenAiStreamArtifactCapture>,
+        route_observer: &OpenAiRouteObserver<'_>,
+        frame: &str,
+    ) -> Result<()> {
+        match frame_data(frame) {
+            Some(data) => {
+                self.relay_data(tcp_stream, response_capture, route_observer, &data)
+                    .await
+            }
+            None => relay_keep_alive(tcp_stream, is_keep_alive(frame)).await,
         }
     }
 
@@ -254,17 +271,8 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
             let frame_end = processed + frame_end_rel;
             let frame = std::str::from_utf8(&carry[processed..frame_end])?;
             processed = frame_end + delimiter;
-            let data_lines = frame
-                .lines()
-                .filter_map(|line| line.strip_prefix("data:"))
-                .map(str::trim_start)
-                .collect::<Vec<_>>();
-            if data_lines.is_empty() {
-                continue;
-            }
-            let data = data_lines.join("\n");
             state
-                .relay_data(tcp_stream, &mut response_capture, &route_observer, &data)
+                .relay_frame(tcp_stream, &mut response_capture, &route_observer, frame)
                 .await?;
             if state.done_seen {
                 break;
