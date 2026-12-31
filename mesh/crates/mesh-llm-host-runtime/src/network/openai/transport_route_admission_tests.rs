@@ -882,3 +882,87 @@ async fn a_capped_stream_that_breaks_again_stays_broken() {
     assert!(wire.contains("upstream_stream_incomplete"), "{wire}");
     assert!(!wire.contains("[DONE]"), "{wire}");
 }
+
+/// A backend whose whole answer starts with reasoning. Asked with
+/// `x-stream-delta-usage: 1`, it states the tokens so far on every chunk with
+/// text, the reasoning included.
+async fn reasoning_backend(received: Received) -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (request, body_start) = read_request(&mut stream).await;
+            let head = String::from_utf8_lossy(&request[..body_start]).to_ascii_lowercase();
+            let counted = head.contains("x-stream-delta-usage: 1\r\n");
+            received.lock().unwrap().push((port, request));
+            let texts = [
+                ("reasoning_content", "let me "),
+                ("reasoning_content", "think"),
+                ("content", "one "),
+                ("content", "two"),
+            ];
+            let mut response = SSE_HEAD.to_owned();
+            for (tokens, (field, text)) in (1u64..).zip(texts) {
+                let mut chunk = sse_chunk("c1", serde_json::json!({field:text}), None);
+                if counted {
+                    chunk["usage"] = serde_json::json!({"prompt_tokens":5,
+                        "completion_tokens":tokens,"total_tokens":5 + tokens});
+                }
+                response += &format!("data: {chunk}\n\n");
+            }
+            let end = sse_chunk("c1", serde_json::json!({}), Some("stop"));
+            response += &format!("data: {end}\n\ndata: [DONE]\n\n");
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    port
+}
+
+/// Route a capped stream over two reasoning backends. Returns the outcome,
+/// what the caller read and what the backends received.
+async fn route_over_reasoning_backends(
+    request: BufferedHttpRequest,
+) -> (RouteDispatchOutcome, String, Vec<String>) {
+    let received = Received::default();
+    let ports = [
+        reasoning_backend(received.clone()).await,
+        reasoning_backend(received.clone()).await,
+    ];
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let (outcome, wire) =
+        route_request_with_resume(&node, &AffinityRouter::new(), &ports, request).await;
+    (outcome, wire, received_requests(&received))
+}
+
+/// The counts only this node asked for do not reach the caller on reasoning
+/// chunks either, and none of them is recorded as the usage of the answer.
+#[tokio::test]
+async fn counts_only_the_node_asked_for_stay_off_reasoning_chunks() {
+    let (outcome, wire, received) = route_over_reasoning_backends(capped_stream_request()).await;
+    assert_eq!(received.len(), 1, "{wire}");
+    assert!(received[0].contains("x-stream-delta-usage: 1\r\n"));
+    assert!(wire.contains("think") && wire.contains("[DONE]"), "{wire}");
+    assert!(!wire.contains("\"usage\""), "{wire}");
+    assert!(
+        matches!(outcome, RouteDispatchOutcome::RespondedWithDigests { .. }),
+        "{outcome:?}"
+    );
+}
+
+/// A client that asked for the counts itself gets them on reasoning chunks.
+#[tokio::test]
+async fn counts_the_client_asked_for_reach_it_on_reasoning_chunks() {
+    let request = capped_stream_request_with("X-Stream-Delta-Usage: 1");
+    let (outcome, wire, _) = route_over_reasoning_backends(request).await;
+    for tokens in 1..=4 {
+        let count = format!("\"completion_tokens\":{tokens},");
+        assert_eq!(wire.matches(&count).count(), 1, "{wire}");
+    }
+    let RouteDispatchOutcome::RespondedWithUsage { usage, .. } = outcome else {
+        panic!("the last count is the usage of the answer, got {outcome:?}");
+    };
+    assert_eq!(usage.completion_tokens, Some(4));
+}

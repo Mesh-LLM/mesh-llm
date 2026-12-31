@@ -300,7 +300,8 @@ pub(in crate::network::openai) fn without_requested_count(data: String) -> Strin
     let unfinished = chunk
         .pointer("/choices/0/finish_reason")
         .is_none_or(Value::is_null);
-    if !(has_content(&chunk) && unfinished && chunk["usage"].is_object()) {
+    let has_text = has_content(&chunk) || has_reasoning(&chunk);
+    if !(has_text && unfinished && chunk["usage"].is_object()) {
         return data;
     }
     if include_usage {
@@ -309,6 +310,14 @@ pub(in crate::network::openai) fn without_requested_count(data: String) -> Strin
         chunk.remove("usage");
     }
     chunk.to_string()
+}
+
+/// Whether `chunk` carries reasoning text.
+fn has_reasoning(chunk: &Value) -> bool {
+    chunk
+        .pointer("/choices/0/delta/reasoning_content")
+        .and_then(Value::as_str)
+        .is_some_and(|reasoning| !reasoning.is_empty())
 }
 
 /// Whether a hand-off may proceed against the request's output cap, given
@@ -923,6 +932,24 @@ mod tests {
             let running_usage = json!({"stream":true,"max_tokens":4,"messages":[],
                 "stream_options":{"include_usage":true,"continuous_usage_stats":true}});
             assert_eq!(taken_off(raw(running_usage)), counted);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn requested_counts_are_taken_off_reasoning_chunks() {
+        let counted = json!({"id":"x","choices":[{"index":0,"delta":{"reasoning_content":"1"},"finish_reason":null}],"usage":{"completion_tokens":1}});
+        with_stream_resume(async {
+            for (include_usage, usage) in [(false, None), (true, Some(&Value::Null))] {
+                let raw = raw(json!({"stream":true,"max_tokens":4,"messages":[],
+                    "stream_options":{"include_usage":include_usage}}));
+                set_allowed_when(true, &raw);
+                with_counts_requested(&raw, CHAT_STREAM);
+                let chunk = without_requested_count(counted.to_string());
+                let chunk = serde_json::from_str::<Value>(&chunk).unwrap();
+                assert_eq!(chunk["choices"], counted["choices"]);
+                assert_eq!(chunk.get("usage"), usage);
+            }
         })
         .await;
     }
