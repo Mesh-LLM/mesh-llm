@@ -7,7 +7,7 @@ use crate::crypto::{OwnershipStatus, OwnershipSummary, ReleaseAttestationSummary
 use crate::mesh::requirements::{MeshRequirementPolicySummary, MeshRequirementRejectionEvent};
 use crate::network::receipt_audit::printable_label;
 use crate::network::{affinity, metrics};
-use crate::system::hardware::expand_gpu_names;
+use crate::system::hardware::{MAX_NODE_GPUS, expand_gpu_names};
 pub(crate) use mesh_llm_control_api::status::processes::{
     RuntimeProcessesPayload, build_runtime_processes_payload,
 };
@@ -261,7 +261,8 @@ fn inferred_gpu_name_count(gpu_name: Option<&str>) -> usize {
                 .filter(|&count| count > 0)
                 .unwrap_or(1)
         })
-        .sum()
+        .fold(0, usize::saturating_add)
+        .min(MAX_NODE_GPUS)
 }
 
 pub(crate) fn build_gpus(

@@ -408,7 +408,8 @@ fn local_gpu_info_to_proto(ann: &PeerAnnouncement) -> Vec<crate::proto::node::Gp
     ]
     .into_iter()
     .max()
-    .unwrap_or(0);
+    .unwrap_or(0)
+    .min(crate::system::hardware::MAX_NODE_GPUS);
 
     (0..count)
         .map(|index| crate::proto::node::GpuInfo {

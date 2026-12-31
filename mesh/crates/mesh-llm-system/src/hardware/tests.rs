@@ -540,6 +540,19 @@ fn test_expand_gpu_names_identical_summary() {
 }
 
 #[test]
+fn expand_gpu_names_stops_at_the_most_a_node_can_list() {
+    for (summary, expected_count) in [
+        ("100000× A", 0),
+        ("100000× A", 100_000),
+        ("200× A, 200× B", 0),
+        ("A", 100_000),
+    ] {
+        let names = expand_gpu_names(Some(summary), expected_count);
+        assert_eq!(names.len(), MAX_NODE_GPUS, "{summary}");
+    }
+}
+
+#[test]
 fn test_expand_gpu_names_mixed_summary() {
     assert_eq!(
         expand_gpu_names(Some("NVIDIA A100, NVIDIA RTX 4090"), 2),
@@ -575,6 +588,31 @@ fn test_parse_nvidia_gpu_identity_ignores_not_available_placeholders() {
             None,
             Some("ddae9891-aaa8-5edd-bbf3-3a33c5adc75f".to_string())
         )]
+    );
+}
+
+#[test]
+fn hydrated_gpus_stop_at_the_most_a_node_can_list() {
+    let mut survey = HardwareSurvey {
+        gpu_vram: vec![1; 300],
+        ..Default::default()
+    };
+
+    hydrate_gpu_facts_with_identities(
+        &mut survey,
+        &[Metric::GpuFacts],
+        &[],
+        expand_gpu_names(Some("300× NVIDIA A100"), 300),
+        300,
+        false,
+    );
+
+    assert_eq!(survey.gpus.len(), MAX_NODE_GPUS);
+    assert!(
+        survey
+            .gpus
+            .iter()
+            .all(|gpu| gpu.display_name == "NVIDIA A100")
     );
 }
 

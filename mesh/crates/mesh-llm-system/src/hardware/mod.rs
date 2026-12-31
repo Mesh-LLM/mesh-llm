@@ -1318,7 +1318,7 @@ fn hydrate_gpu_facts_with_identities(
     expected_count: usize,
     soc_backend_is_metal: bool,
 ) {
-    let count = expected_count.max(names.len());
+    let count = expected_count.max(names.len()).min(MAX_NODE_GPUS);
     survey.gpus = (0..count)
         .map(|index| {
             let display_name = names
