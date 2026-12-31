@@ -324,3 +324,36 @@ authorization = "Bearer {SECRET}"
     handle.await.unwrap().unwrap();
     server.task.abort();
 }
+
+#[tokio::test]
+async fn node_status_requires_owner_access_before_returning_hardware_and_models() {
+    for authenticated in [false, true] {
+        let state = build_test_mesh_api().await;
+        seed_owner_control_token(&state).await;
+        let (addr, handle) = spawn_management_test_server(state).await;
+        let authorization = if authenticated {
+            format!("Authorization: Bearer {TEST_OWNER_CONTROL_TOKEN}\r\n")
+        } else {
+            String::new()
+        };
+        let response = send_management_request(
+            addr,
+            format!(
+                "GET /api/runtime/node-status HTTP/1.1\r\nHost: localhost\r\n{authorization}\r\n"
+            ),
+        )
+        .await;
+        if authenticated {
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+            let (_, body) = response.split_once("\r\n\r\n").unwrap();
+            let status: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert!(status["runtime"]["serving_models"].is_array());
+            assert!(status.get("host").is_some());
+            assert!(status.get("gpus").is_some());
+        } else {
+            assert!(response.starts_with("HTTP/1.1 401") || response.starts_with("HTTP/1.1 403"));
+            assert!(!response.contains("serving_models"));
+        }
+        handle.abort();
+    }
+}

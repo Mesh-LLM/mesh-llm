@@ -94,6 +94,7 @@ pub(crate) mod native_inference;
 mod node;
 mod node_identity;
 mod node_requirements;
+pub(crate) mod node_status;
 mod operational_logging;
 mod owner_control;
 mod owner_control_response;

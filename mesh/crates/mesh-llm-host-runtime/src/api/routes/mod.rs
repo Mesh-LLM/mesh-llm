@@ -127,6 +127,7 @@ pub(super) const DISPATCH_REQUEST: DispatchRequestFn =
                 | ("POST", "/api/runtime/mesh-guardrails")
                 | ("POST", "/api/runtime/models")
                 | ("POST", "/api/runtime/kv-cache/prune")
+                | ("GET", "/api/runtime/node-status")
                 | ("DELETE", "/api/runtime/kv-cache")
                 | ("PUT", "/api/runtime/activity/override")
                 | ("DELETE", "/api/runtime/activity/override")

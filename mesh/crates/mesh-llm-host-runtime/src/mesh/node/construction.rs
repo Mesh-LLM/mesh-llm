@@ -83,6 +83,7 @@ impl Node {
     pub(crate) async fn start_with_spec(
         spec: NodeStartupSpec<'_>,
     ) -> Result<(Self, TunnelChannels)> {
+        super::process_start_unix_ms();
         let NodeStartupSpec {
             role,
             relay,
@@ -135,7 +136,6 @@ impl Node {
         let config_revision_init = config_state_init.revision();
         let live_request_defaults = config_state_init.live_request_defaults();
         let runtime_data_collector = crate::runtime_data::RuntimeDataCollector::new();
-        let runtime_data_producer = routing_runtime_data_producer(&runtime_data_collector);
 
         let owner_keypair = owner_config.as_ref().and_then(|c| c.keypair.clone());
         let policy = StartupPolicies::new(owner_config.as_ref());
@@ -198,6 +198,7 @@ impl Node {
             peer_change_tx,
             peer_change_rx,
             inflight_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            status_hardware_sample: Default::default(),
             inflight_change_tx: watch::channel(0u64).0,
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
@@ -205,7 +206,7 @@ impl Node {
             swarm_capture: Arc::new(std::sync::Mutex::new(None)),
             local_request_metrics: Arc::new(LocalRequestMetricsSampler::default()),
             plugin_frame_telemetry: Arc::new(PluginFrameTelemetry::default()),
-            runtime_data_producer,
+            runtime_data_producer: routing_runtime_data_producer(&runtime_data_collector),
             tunnel_tx,
             tunnel_http_tx,
             stage_transport_tx,

@@ -78,7 +78,8 @@ pub(super) async fn handle(
 fn requires_owner_control_credential(method: &str, path_only: &str) -> bool {
     matches!(
         (method, path_only),
-        ("POST", "/api/runtime/control/get-config")
+        ("GET", "/api/runtime/node-status")
+            | ("POST", "/api/runtime/control/get-config")
             | ("POST", "/api/runtime/control/scan-refresh")
             | ("POST", "/api/runtime/control/refresh-inventory")
             | ("POST", "/api/runtime/control/apply-config")
@@ -119,10 +120,19 @@ async fn handle_get(
         "/api/runtime/control/owner-control-token" => {
             owner_control_credential::reject_token_disclosure(stream).await
         }
+        "/api/runtime/node-status" => handle_node_status(stream, state).await,
         "/api/runtime/intents" => handle_get_intents(stream, state).await,
         "/api/runtime/activity" => super::runtime_activity::handle_get(stream, state).await,
         "/api/events" => handle_events(stream, state).await,
         _ => Ok(()),
+    }
+}
+
+async fn handle_node_status(stream: &mut TcpStream, state: &MeshApi) -> anyhow::Result<()> {
+    let node = state.node().await;
+    match crate::mesh::node_status::collect_node_status(&node).await {
+        Ok(status) => respond_json(stream, 200, &status).await,
+        Err(error) => respond_control_error(stream, control_error_from_anyhow(error)).await,
     }
 }
 
