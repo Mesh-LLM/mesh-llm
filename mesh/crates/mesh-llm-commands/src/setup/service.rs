@@ -4,12 +4,14 @@ use super::service_files::{
 };
 use super::service_paths::{ServiceInstallContext, ServicePaths};
 use super::service_runner::{ServiceCommand, ServiceCommandRunner};
+use super::service_task_account::{other_task_account, registered_task_definition};
 use super::service_templates::{
     SERVICE_LABEL, SERVICE_NAME, WINDOWS_SERVICE_HOST_COMMAND, render_launchd_plist,
     render_systemd_unit, render_windows_task_xml,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use std::fs;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ServiceInstallReport {
@@ -301,6 +303,7 @@ fn install_windows_task(
             "the background service needs a mesh-llm binary name without spaces or quotes: {binary_file_name}"
         );
     }
+    let already_registered = task_registered_for(&context.user_id, runner)?;
     ensure_service_env_file(&paths.service_env_file)?;
     write_windows_task_definition(
         &paths.windows_task_definition,
@@ -313,44 +316,12 @@ fn install_windows_task(
     );
     let mut warnings = Vec::new();
     let task_start = if context.start_service {
-        // A running instance would keep the old binary and its ports, and the
-        // task ignores a second start while one runs. Ending the task ends its
-        // service host, which takes the node down with it.
-        if runner
-            .run(&ServiceCommand::new(
-                "schtasks",
-                ["/Query", "/TN", SERVICE_NAME],
-            ))
-            .is_ok()
-            && let Err(error) = runner.run(&ServiceCommand::new(
-                "schtasks",
-                ["/End", "/TN", SERVICE_NAME],
-            ))
-        {
-            warnings.push(format!(
-                "warning: could not stop the running scheduled task before reinstalling: {error}"
-            ));
-        }
-        runner
-            .run(&ServiceCommand::new(
-                "schtasks",
-                [
-                    "/Create",
-                    "/TN",
-                    SERVICE_NAME,
-                    "/XML",
-                    definition.as_str(),
-                    "/F",
-                ],
-            ))
-            .with_context(|| format!("register scheduled task {SERVICE_NAME}"))?;
-        runner
-            .run(&ServiceCommand::new(
-                "schtasks",
-                ["/Run", "/TN", SERVICE_NAME],
-            ))
-            .with_context(|| format!("start scheduled task {SERVICE_NAME}"))?;
-        Some(windows_task_start(runner))
+        warnings.extend(register_windows_task(
+            runner,
+            &definition,
+            already_registered,
+        )?);
+        Some(start_windows_task(runner)?)
     } else {
         // Setup did not start the task at all.
         None
@@ -360,7 +331,9 @@ fn install_windows_task(
         // The host ran and refused its configuration or serve failed: report
         // that rather than a start that did not happen.
         Some(WindowsTaskStart::StoppedBeforeServing) => ServiceInstallStatus::NeedsManualStart,
-        Some(WindowsTaskStart::HasNotRun) => ServiceInstallStatus::StartsAtLogon,
+        Some(WindowsTaskStart::HasNotRun | WindowsTaskStart::Unverified) => {
+            ServiceInstallStatus::StartsAtLogon
+        }
         None => ServiceInstallStatus::NeedsManualStart,
     };
 
@@ -376,6 +349,11 @@ fn install_windows_task(
             if task_start == Some(WindowsTaskStart::HasNotRun) {
                 messages.push(format!(
                     "It could not start now: this account has no desktop session (setup over SSH, for example). Once signed in, start it with: schtasks /Run /TN {SERVICE_NAME}"
+                ));
+            }
+            if task_start == Some(WindowsTaskStart::Unverified) {
+                messages.push(format!(
+                    "Setup asked it to start now but could not read whether it did. Check with: schtasks /Query /TN {SERVICE_NAME} /V /FO LIST"
                 ));
             }
         }
@@ -433,10 +411,85 @@ fn install_windows_task(
     })
 }
 
-/// How the task's last result answers the start.
+/// Whether the task is already registered. Fails when it runs as another
+/// account than `user_sid`: replacing it would end that account's service.
+fn task_registered_for(user_sid: &str, runner: &mut dyn ServiceCommandRunner) -> Result<bool> {
+    let Ok(definition) = registered_task_definition(runner) else {
+        return Ok(false);
+    };
+    if let Some(account) = other_task_account(&definition, user_sid) {
+        bail!(
+            "the scheduled task {SERVICE_NAME} runs the background service of another account ({account}), and Windows keeps only one task of that name: it was left as it was. Run `mesh-llm setup --no-service` to finish and start your own node with `mesh-llm serve` instead (add `--port 9338 --console 3132` while the other one runs), or first remove that service in a PowerShell opened as administrator: schtasks /End /TN {SERVICE_NAME}, then schtasks /Delete /TN {SERVICE_NAME} /F"
+        );
+    }
+    Ok(true)
+}
+
+/// Registers the task. Returns the warning to show when a part that setup can
+/// do without failed.
+///
+/// A task that is already registered is replaced first. Windows refuses that
+/// from the user's own shell when an earlier setup registered the task from an
+/// elevated one, and the running node is then left alone. The running instance
+/// is ended next: it would keep the old binary and its ports, and the task
+/// ignores a second start while one runs. Ending the task ends its service
+/// host, which takes the node down with it.
+///
+/// The task is then deleted and registered anew, because a replaced task keeps
+/// the access rights it had: Windows applies the ones in the definition only to
+/// a new task.
+fn register_windows_task(
+    runner: &mut dyn ServiceCommandRunner,
+    definition: &str,
+    already_registered: bool,
+) -> Result<Option<String>> {
+    let create = ServiceCommand::new(
+        "schtasks",
+        ["/Create", "/TN", SERVICE_NAME, "/XML", definition, "/F"],
+    );
+    if !already_registered {
+        runner.run(&create).with_context(|| {
+            format!(
+                "register scheduled task {SERVICE_NAME} (if access was denied, another account of this PC may already have a task of that name)"
+            )
+        })?;
+        return Ok(None);
+    }
+
+    runner.run(&create).with_context(|| {
+        format!(
+            "replace scheduled task {SERVICE_NAME} (the installed task was left as it was; if access was denied, setup first ran in a PowerShell opened as administrator: run `mesh-llm setup --service` once in such a PowerShell)"
+        )
+    })?;
+    if let Err(error) = runner.run(&ServiceCommand::new(
+        "schtasks",
+        ["/End", "/TN", SERVICE_NAME],
+    )) {
+        // Not deleted then: no task would be left to end that instance with.
+        return Ok(Some(format!(
+            "warning: could not stop the running scheduled task, so its node keeps the version it started with: {error}"
+        )));
+    }
+    if let Err(error) = runner.run(&ServiceCommand::new(
+        "schtasks",
+        ["/Delete", "/TN", SERVICE_NAME, "/F"],
+    )) {
+        return Ok(Some(format!(
+            "warning: the scheduled task was updated but keeps its earlier access rights, because it could not be deleted and registered anew: {error}"
+        )));
+    }
+    runner.run(&create).with_context(|| {
+        format!(
+            "register scheduled task {SERVICE_NAME} anew (the earlier one was stopped and deleted, so no background service is installed now: run `mesh-llm setup --service` again)"
+        )
+    })?;
+    Ok(None)
+}
+
+/// What the registered task did once setup asked it to start.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum WindowsTaskStart {
-    /// The host is running, or ended cleanly after `serve` did.
+    /// The host is still running, or ended cleanly after `serve` did.
     Started,
     /// The host ran and ended with a failure result: it refused its
     /// configuration or `serve` failed, so a start did not happen.
@@ -444,48 +497,93 @@ pub(crate) enum WindowsTaskStart {
     /// The task has not run, as when setup runs over SSH and the account has
     /// no desktop session.
     HasNotRun,
+    /// Windows did not say, or its answer may be about an earlier run.
+    Unverified,
 }
 
-/// `schtasks /Run` succeeds even when the task cannot start, as when setup
-/// runs over SSH and the account has no desktop session: the task's last
-/// result then stays "has not run" (SCHED_S_TASK_HAS_NOT_RUN, 0x41303), and
-/// while the task runs it is "task running" (SCHED_S_TASK_RUNNING, 0x41301).
-/// Those codes, unlike the status column, read the same in every display
-/// language. Any other final result is the host's exit code: a host that
-/// refuses its configuration ends before it starts `serve`.
-fn windows_task_start(runner: &mut dyn ServiceCommandRunner) -> WindowsTaskStart {
-    const TASK_HAS_NOT_RUN: &str = "267011";
-    const TASK_RUNNING: &str = "267009";
+/// How often, and how many times, setup looks at the task it just started.
+const WINDOWS_TASK_LOOK_INTERVAL: Duration = Duration::from_millis(250);
+const WINDOWS_TASK_LOOKS: usize = 8;
+
+/// The last result of a task that runs (SCHED_S_TASK_RUNNING, 0x41301).
+const WINDOWS_TASK_RUNNING: &str = "267009";
+/// The last result of a task that never ran (SCHED_S_TASK_HAS_NOT_RUN, 0x41303).
+const WINDOWS_TASK_HAS_NOT_RUN: &str = "267011";
+
+/// Starts the registered task and watches it for about two seconds.
+///
+/// `schtasks /Run` succeeds even when the task cannot start, and Task
+/// Scheduler starts the instance asynchronously, so one look proves nothing:
+/// the task may not have begun yet, or may be about to end because the host
+/// refuses its configuration. The last look decides.
+///
+/// Until the new run begins, the task may still show an earlier run's result.
+/// The time of the last run tells them apart: it moves when a run begins. A
+/// task that reads running needs no such check: when setup could not end the
+/// earlier instance, that one goes on and the task ignores `/Run`. Neither does
+/// one that never ran. Without the earlier time, any other result may be old.
+fn start_windows_task(runner: &mut dyn ServiceCommandRunner) -> Result<WindowsTaskStart> {
     let query = ServiceCommand::new(
         "schtasks",
         ["/Query", "/TN", SERVICE_NAME, "/FO", "CSV", "/NH", "/V"],
     );
-    // Task Scheduler starts the instance asynchronously.
-    for attempt in 0..8 {
-        if attempt > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
-        let Ok(csv) = runner.output(&query) else {
-            return WindowsTaskStart::HasNotRun;
-        };
-        let Some(result) = windows_task_last_result(&csv) else {
-            continue;
-        };
-        return match result {
-            TASK_RUNNING | "0" => WindowsTaskStart::Started,
-            TASK_HAS_NOT_RUN => WindowsTaskStart::HasNotRun,
-            _ => WindowsTaskStart::StoppedBeforeServing,
+    let before = runner.output(&query).unwrap_or_default();
+    let earlier_run = windows_task_last_run_time(&before);
+    runner
+        .run(&ServiceCommand::new(
+            "schtasks",
+            ["/Run", "/TN", SERVICE_NAME],
+        ))
+        .with_context(|| format!("start scheduled task {SERVICE_NAME}"))?;
+
+    let mut start = WindowsTaskStart::Unverified;
+    for _ in 0..WINDOWS_TASK_LOOKS {
+        runner.pause(WINDOWS_TASK_LOOK_INTERVAL);
+        let csv = runner.output(&query).unwrap_or_default();
+        start = match windows_task_last_result(&csv) {
+            None => WindowsTaskStart::Unverified,
+            Some(result @ (WINDOWS_TASK_RUNNING | WINDOWS_TASK_HAS_NOT_RUN)) => {
+                classify_windows_task_result(result)
+            }
+            Some(_) if earlier_run.is_none() => WindowsTaskStart::Unverified,
+            Some(_) if windows_task_last_run_time(&csv) == earlier_run => {
+                WindowsTaskStart::HasNotRun
+            }
+            Some(result) => classify_windows_task_result(result),
         };
     }
-    WindowsTaskStart::HasNotRun
+    Ok(start)
+}
+
+/// A task that has not run reads "has not run" (SCHED_S_TASK_HAS_NOT_RUN,
+/// 0x41303), and one that runs reads "task running" (SCHED_S_TASK_RUNNING,
+/// 0x41301). Those codes, unlike the status column, read the same in every
+/// display language. Any other result is the host's exit code: a host that
+/// refuses its configuration ends before it starts `serve`.
+fn classify_windows_task_result(result: &str) -> WindowsTaskStart {
+    match result {
+        WINDOWS_TASK_RUNNING | "0" => WindowsTaskStart::Started,
+        WINDOWS_TASK_HAS_NOT_RUN => WindowsTaskStart::HasNotRun,
+        _ => WindowsTaskStart::StoppedBeforeServing,
+    }
+}
+
+/// The last-run-time column of `schtasks /Query /FO CSV /NH /V`, in the
+/// display language's format: only good for telling two runs apart.
+fn windows_task_last_run_time(csv: &str) -> Option<&str> {
+    windows_task_column(csv, 5)
 }
 
 /// The last-result column of `schtasks /Query /FO CSV /NH /V`.
 pub(crate) fn windows_task_last_result(csv: &str) -> Option<&str> {
+    windows_task_column(csv, 6)
+}
+
+fn windows_task_column(csv: &str, index: usize) -> Option<&str> {
     csv.lines()
         .next()?
         .trim()
         .trim_matches('"')
         .split("\",\"")
-        .nth(6)
+        .nth(index)
 }

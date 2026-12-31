@@ -8,8 +8,10 @@ use super::{
 use crate::setup::service_host::{parse_service_host_record, parse_service_root_record};
 use crate::setup::service_paths::{
     WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_HOST_ROOT_RECORD, WINDOWS_TASK_DEFINITION_FILE,
-    windows_service_log_dir,
+    detect_windows_user_sid, windows_service_log_dir,
 };
+use crate::setup::service_runner::{CliServiceCommandRunner, ServiceCommand, ServiceCommandRunner};
+use crate::setup::service_task_account::{other_task_account, registered_task_definition};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -251,23 +253,9 @@ pub(super) fn remove_scheduled_task(
     binary_name: &str,
     outcome: &mut UninstallOutcome,
 ) {
-    // Nothing to report when setup never registered the task, but a
-    // failed lookup is not an absent task.
-    let registered = match scheduled_task_registered() {
-        Ok(registered) => registered,
-        Err(error) => {
-            outcome.warnings.push(format!(
-                "could not check for the {SERVICE_NAME} scheduled task ({error}); if it is still registered, remove it with: schtasks /End /TN {SERVICE_NAME}, then schtasks /Delete /TN {SERVICE_NAME} /F"
-            ));
-            false
-        }
-    };
-    if registered {
-        run_best_effort(
-            Command::new("schtasks").args(["/End", "/TN", SERVICE_NAME]),
-            outcome,
-        );
-    }
+    let runner = &mut CliServiceCommandRunner;
+    let user_sid = detect_windows_user_sid().ok();
+    let remove = end_own_scheduled_task(runner, user_sid.as_deref(), outcome);
     // Ending the task ends its service host. Should that have failed,
     // or a host outlived its task, the host would restart the node the
     // next step stops, so stop the host it recorded; its job takes the
@@ -276,47 +264,72 @@ pub(super) fn remove_scheduled_task(
     // Best effort, like disabling the systemd unit: a task left behind
     // only fails at the next logon once the binary is gone, so say how
     // to remove it rather than stop the uninstall.
-    if registered
-        && !Command::new("schtasks")
-            .args(["/Delete", "/TN", SERVICE_NAME, "/F"])
-            .output()
-            .is_ok_and(|output| output.status.success())
+    if remove
+        && runner
+            .run(&schtasks(&["/Delete", "/TN", SERVICE_NAME, "/F"]))
+            .is_err()
     {
         outcome.warnings.push(format!(
-            "the {SERVICE_NAME} scheduled task is still registered and will fail at the next logon without the binary; delete it with: schtasks /Delete /TN {SERVICE_NAME} /F"
+            "the {SERVICE_NAME} scheduled task is still registered and will fail at the next logon without the binary; delete it with: schtasks /Delete /TN {SERVICE_NAME} /F (from a PowerShell opened as administrator if setup ran in one)"
         ));
     }
+}
+
+fn schtasks(args: &[&str]) -> ServiceCommand {
+    ServiceCommand::new("schtasks", args.iter().copied())
+}
+
+/// Ends the registered task, and returns whether to delete it next. A task
+/// that runs as another account than `user_sid` is that account's service and
+/// is left; one whose account is not known is removed.
+fn end_own_scheduled_task(
+    runner: &mut dyn ServiceCommandRunner,
+    user_sid: Option<&str>,
+    outcome: &mut UninstallOutcome,
+) -> bool {
+    // Nothing to report when setup never registered the task, but a
+    // failed lookup is not an absent task.
+    match scheduled_task_registered(runner) {
+        Ok(true) => {}
+        Ok(false) => return false,
+        Err(error) => {
+            outcome.warnings.push(format!(
+                "could not check for the {SERVICE_NAME} scheduled task ({error}); if it is still registered, remove it with: schtasks /End /TN {SERVICE_NAME}, then schtasks /Delete /TN {SERVICE_NAME} /F"
+            ));
+            return false;
+        }
+    }
+    let definition = registered_task_definition(runner).unwrap_or_default();
+    if let Some(account) = user_sid.and_then(|sid| other_task_account(&definition, sid)) {
+        outcome.warnings.push(format!(
+            "leaving the {SERVICE_NAME} scheduled task: it runs the background service of another account ({account})"
+        ));
+        return false;
+    }
+    if let Err(error) = runner.run(&schtasks(&["/End", "/TN", SERVICE_NAME])) {
+        outcome.warnings.push(error.to_string());
+    }
+    true
 }
 
 /// Whether setup's scheduled task is registered. `schtasks /Query /TN` fails
 /// the same way for an absent task and for a lookup error, so this lists every
 /// task: a failed listing is an error, and a listing without the task means it
 /// is absent.
-fn scheduled_task_registered() -> Result<bool, String> {
-    let output = Command::new("schtasks")
-        .args(["/Query", "/FO", "CSV", "/NH"])
-        .output()
-        .map_err(|error| format!("failed to run schtasks: {error}"))?;
-    if !output.status.success() {
+fn scheduled_task_registered(runner: &mut dyn ServiceCommandRunner) -> anyhow::Result<bool> {
+    match runner.output(&schtasks(&["/Query", "/FO", "CSV", "/NH"])) {
+        Ok(listing) => Ok(task_listed(&listing, SERVICE_NAME)),
         // An unrelated damaged task can fail the listing; a named query that
         // succeeds still proves this one is registered.
-        if Command::new("schtasks")
-            .args(["/Query", "/TN", SERVICE_NAME])
-            .output()
-            .is_ok_and(|named| named.status.success())
+        Err(_)
+            if runner
+                .run(&schtasks(&["/Query", "/TN", SERVICE_NAME]))
+                .is_ok() =>
         {
-            return Ok(true);
+            Ok(true)
         }
-        let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(format!(
-            "`schtasks /Query` exited with status {}: {said}",
-            output.status
-        ));
+        Err(error) => Err(error),
     }
-    Ok(task_listed(
-        &String::from_utf8_lossy(&output.stdout),
-        SERVICE_NAME,
-    ))
 }
 
 /// Whether `schtasks /Query /FO CSV /NH` lists the root-folder task `name`.
@@ -512,7 +525,6 @@ mod tests {
     use crate::uninstall::tests::{env, options};
     use crate::uninstall::{UninstallPlatform, plan_uninstall};
 
-    #[cfg(windows)]
     fn empty_outcome() -> UninstallOutcome {
         UninstallOutcome {
             dry_run: false,
@@ -520,6 +532,62 @@ mod tests {
             scheduled_removal: Vec::new(),
             already_absent: Vec::new(),
             warnings: Vec::new(),
+        }
+    }
+
+    const TEST_SID: &str = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+    const OTHER_SID: &str = "S-1-5-21-1111111111-2222222222-3333333333-1002";
+
+    /// A machine with the `mesh-llm` task registered for one account.
+    struct RegisteredTask {
+        account: &'static str,
+        commands: Vec<String>,
+    }
+
+    impl ServiceCommandRunner for RegisteredTask {
+        fn run(&mut self, command: &ServiceCommand) -> anyhow::Result<()> {
+            self.output(command).map(|_| ())
+        }
+
+        fn output(&mut self, command: &ServiceCommand) -> anyhow::Result<String> {
+            let args = command.args.join(" ");
+            let output = match args.as_str() {
+                "/Query /FO CSV /NH" => r#""\mesh-llm","N/A","Running""#.to_string(),
+                "/Query /TN mesh-llm /XML" => format!(
+                    "<Principals><Principal><UserId>{}</UserId></Principal></Principals>",
+                    self.account
+                ),
+                _ => String::new(),
+            };
+            self.commands.push(args);
+            Ok(output)
+        }
+    }
+
+    #[test]
+    fn uninstall_leaves_the_task_of_another_account() {
+        for (account, user_sid, removed) in [
+            (TEST_SID, Some(TEST_SID), true),
+            (OTHER_SID, Some(TEST_SID), false),
+            // Not knowing whose task it is does not make it someone else's.
+            (OTHER_SID, None, true),
+            ("", Some(TEST_SID), true),
+        ] {
+            let mut runner = RegisteredTask {
+                account,
+                commands: Vec::new(),
+            };
+            let mut outcome = empty_outcome();
+
+            let remove = end_own_scheduled_task(&mut runner, user_sid, &mut outcome);
+
+            assert_eq!(remove, removed, "{account} for {user_sid:?}");
+            assert_eq!(
+                runner.commands.contains(&"/End /TN mesh-llm".to_string()),
+                removed
+            );
+            assert_eq!(outcome.warnings.is_empty(), removed);
+            assert!(outcome.warnings.iter().all(|line| line.contains(account)));
         }
     }
 
@@ -812,7 +880,7 @@ mod tests {
     #[test]
     fn the_scheduled_task_lookup_runs_on_windows() {
         // Registered or not, listing the tasks must not be an error here.
-        assert!(scheduled_task_registered().is_ok());
+        assert!(scheduled_task_registered(&mut CliServiceCommandRunner).is_ok());
     }
 
     #[cfg(windows)]

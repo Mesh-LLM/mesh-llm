@@ -139,7 +139,7 @@ fn detect_user_id() -> Result<String> {
 
 // The scheduled task names its user by SID, which needs no domain or account
 // name lookup and survives a renamed account.
-fn detect_windows_user_sid() -> Result<String> {
+pub(crate) fn detect_windows_user_sid() -> Result<String> {
     let output = Command::new("whoami")
         .args(["/user", "/fo", "csv", "/nh"])
         .output()
