@@ -54,7 +54,7 @@ pub(crate) struct EmbeddedRuntimeOptions {
     pub(crate) memory_config: Option<Box<plugin::MeshConfig>>,
     pub(crate) log_format: LogFormat,
     pub(crate) headless: bool,
-    pub(crate) control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
+    pub(crate) control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
     pub(crate) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
 }
 

@@ -5,10 +5,6 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
-import {
-  getOwnerControlCredential,
-  setOwnerControlCredential
-} from '@/features/configuration/api/owner-control-credential'
 import { useStatusStream } from '@/features/network/api/use-status-stream'
 import { configKeys, modelKeys, pluginKeys, statusKeys } from '@/lib/query/query-keys'
 import type { PeerInfo, StatusPayload } from '@/lib/api/types'
@@ -91,14 +87,12 @@ describe('useStatusStream', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     FakeEventSource.instances = []
-    setOwnerControlCredential(null)
     document.body.replaceChildren()
     vi.stubGlobal('EventSource', FakeEventSource)
   })
 
   afterEach(() => {
     vi.useRealTimers()
-    setOwnerControlCredential(null)
     document.body.replaceChildren()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -340,47 +334,6 @@ describe('useStatusStream', () => {
 
     expect(invalidateSpy).toHaveBeenCalledTimes(1)
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: modelKeys.all })
-  })
-
-  it('does not invalidate config on reconnect after the user cancels the owner-control prompt', async () => {
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: vi.fn() })
-    Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: vi.fn() })
-
-    const queryClient = new QueryClient()
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    renderHook(() => useStatusStream({ enabled: true }), {
-      wrapper: createWrapper(queryClient)
-    })
-
-    const pendingCredential = getOwnerControlCredential()
-    const cancelButton = Array.from(document.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Cancel')
-    )
-    cancelButton?.click()
-    await expect(pendingCredential).rejects.toThrow('Owner-control credential was not provided.')
-
-    act(() => {
-      FakeEventSource.instances[0].emitError()
-      vi.advanceTimersByTime(1000)
-      FakeEventSource.instances[1].emitOpen()
-    })
-
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: configKeys.all })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: modelKeys.all })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: pluginKeys.all })
-
-    // Once the user unlocks, subsequent reconnects resume resyncing config.
-    invalidateSpy.mockClear()
-    setOwnerControlCredential('unlocked-token')
-
-    act(() => {
-      FakeEventSource.instances[1].emitError()
-      vi.advanceTimersByTime(1000)
-      FakeEventSource.instances[2].emitOpen()
-    })
-
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: configKeys.all })
   })
 
   it('ignores list reordering, malformed JSON, and peers without models', () => {

@@ -96,17 +96,14 @@ describe('ReservesPageContent', () => {
     }
   })
 
-  it('opens the reserve policy configuration tab from the Reserves policy panel', async () => {
+  it('keeps reserve policy preview inside the Reserves page', async () => {
     const user = userEvent.setup()
 
     render(<ReservesPageContent data={{ ...DASHBOARD_HARNESS, wakeableNodes: [] }} />)
 
     await user.click(screen.getByRole('button', { name: /edit policy/i }))
 
-    expect(routerMocks.navigate).toHaveBeenCalledWith({
-      to: '/configuration/$configurationTab',
-      params: { configurationTab: 'wake-policy' }
-    })
+    expect(routerMocks.navigate).not.toHaveBeenCalled()
   })
 
   it('disables wake actions for providers with no standby nodes', async () => {

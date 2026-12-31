@@ -6,10 +6,6 @@ use crate::protocol::MAX_CONTROL_FRAME_BYTES;
 fn the_control_tables_cover_the_node_schema() {
     let schema = include_str!("../../../proto/node.proto");
     assert_eq!(listed(TUNNEL_MAP), declared(schema, "TunnelMap"));
-    assert_eq!(
-        listed(OWNER_CONTROL),
-        declared(schema, "OwnerControlEnvelope")
-    );
 }
 
 /// Skippy's schema isn't in this repository, so this asks its decoder.
@@ -83,33 +79,6 @@ fn the_total_counts_the_lists_in_other_messages() {
         ..Default::default()
     };
     check("tunnels", &map, TUNNEL_MAP, held(&map.entries));
-    let config = wire::NodeConfigSnapshot {
-        models: vec![Default::default(); 1025],
-        plugins: vec![Default::default(); 1025],
-        ..Default::default()
-    };
-    let lists = held(&config.models) + held(&config.plugins);
-    check("config", &config, CONFIG, lists);
-    let apply = wire::OwnerControlApplyConfigRequest {
-        plugin_command_approvals: vec![Default::default(); 1025],
-        ..Default::default()
-    };
-    check(
-        "approvals",
-        &apply,
-        APPLY_CONFIG,
-        held(&apply.plugin_command_approvals),
-    );
-    let applied = wire::OwnerControlApplyConfigResponse {
-        diagnostics: vec![Default::default(); 1025],
-        ..Default::default()
-    };
-    check("diagnostics", &applied, APPLIED, held(&applied.diagnostics));
-    let inventory = wire::OwnerControlRefreshInventory {
-        entries: vec![Default::default(); 1025],
-        ..Default::default()
-    };
-    check("inventory", &inventory, INVENTORY, held(&inventory.entries));
 }
 
 /// Far more than any node sends: decoded the same as without the limit, which is
@@ -144,37 +113,6 @@ fn large_healthy_messages_from_known_peers_decode_unchanged() {
         ],
     };
     check(map, TUNNEL_MAP, decode_tunnel_map);
-
-    let owner = wire::OwnerControlEnvelope {
-        r#gen: 1,
-        request: Some(wire::OwnerControlRequest {
-            apply_config: Some(wire::OwnerControlApplyConfigRequest {
-                config: Some(wire::NodeConfigSnapshot {
-                    models: names(5_000)
-                        .into_iter()
-                        .map(|model| wire::NodeModelEntry {
-                            model,
-                            ..Default::default()
-                        })
-                        .collect(),
-                    plugins: vec![
-                        wire::NodePluginEntry {
-                            name: "plugin".into(),
-                            args: names(50),
-                            ..Default::default()
-                        };
-                        200
-                    ],
-                    config_toml: Some("x".repeat(4 * 1024 * 1024)),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    check(owner, OWNER_CONTROL, decode_owner_control);
 
     let admission = stage::StageAdmissionDescriptor {
         resident_tensor_ids: names(2_000),

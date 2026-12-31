@@ -53,9 +53,7 @@ const EXPECTED_AUDIT_CODES = [
   'runtime_local_serving_unavailable',
   'mesh_quic_handler_failed',
   'mesh_quic_inbound_accepted',
-  'mesh_control_handler_failed',
-  'mesh_control_alpn_rejected',
-  'mesh_control_connection_accepted',
+  'runtime_control_operation',
   'gossip_policy_rejected',
   'gossip_direct_peer_promoted',
   'gossip_incompatible_version_rejected',
@@ -91,12 +89,12 @@ describe('operational audit harness fixtures', () => {
   })
 
   it('uses producer-backed mesh reasons while accepting bounded historical reason strings', () => {
-    const handlerReasons = HARNESS_LOG_AUDIT_FIXTURES.filter(
-      (entry) => entry.code === 'mesh_quic_handler_failed' || entry.code === 'mesh_control_handler_failed'
-    ).map((entry) => entry.reasonCode)
+    const handlerReasons = HARNESS_LOG_AUDIT_FIXTURES.filter((entry) => entry.code === 'mesh_quic_handler_failed').map(
+      (entry) => entry.reasonCode
+    )
     const peerRemoval = HARNESS_LOG_AUDIT_FIXTURES.find((entry) => entry.code === 'gossip_peer_removed')
 
-    expect(handlerReasons).toEqual(['internal', 'internal'])
+    expect(handlerReasons).toEqual(['internal'])
     expect(peerRemoval?.reasonCode).toBe('reconnect_failed')
     expect(
       parseLogAuditPage({

@@ -9,17 +9,6 @@ fn top_level_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSetti
     setting
 }
 
-fn owner_control_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
-    let mut setting = basic_setting(path, value_schema);
-    setting.control_surfaces = vec![
-        ConfigControlSurface::ConfigFile,
-        ConfigControlSurface::OwnerControl,
-    ];
-    setting.apply_mode = ConfigApplyMode::DynamicApply;
-    setting.restart_scope = ConfigRestartScope::ProcessRestart;
-    setting
-}
-
 /// Read again whenever the config file changes, so an edit takes effect
 /// without a restart.
 fn private_nodes_setting() -> ConfigSettingSchema {
@@ -158,7 +147,6 @@ fn kv_disk_setting(
     setting.control_surfaces = vec![
         ConfigControlSurface::ConfigFile,
         ConfigControlSurface::Cli,
-        ConfigControlSurface::OwnerControl,
         ConfigControlSurface::Api,
         ConfigControlSurface::Ui,
     ];

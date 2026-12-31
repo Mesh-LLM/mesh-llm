@@ -119,8 +119,6 @@ pub use mesh_llm_membership::NodeRole;
 #[derive(Debug)]
 pub struct OwnerRuntimeConfig {
     pub keypair: Option<crate::crypto::OwnerKeypair>,
-    pub control_bind: Option<std::net::SocketAddr>,
-    pub control_advertise_addr: Option<std::net::SocketAddr>,
     pub node_label: Option<String>,
     pub trust_store: TrustStore,
     /// The file `trust_store` was loaded from, read again while the node runs.
@@ -143,14 +141,6 @@ impl OwnerRuntimeConfig {
             config.is_none_or(|config| config.peer_model_downloads),
         )
     }
-}
-
-pub(crate) struct ControlListenerLifecycle {
-    pub(crate) endpoint: Endpoint,
-    pub(crate) token: String,
-    pub(crate) shutdown_requested: Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) shutdown: Arc<tokio::sync::Notify>,
-    pub(crate) task: tokio::task::JoinHandle<()>,
 }
 
 use super::peer_models::hosts_serving;
@@ -1186,5 +1176,25 @@ impl Node {
         );
 
         Ok(())
+    }
+}
+
+pub(crate) fn endpoint_id_hex(id: EndpointId) -> String {
+    hex::encode(id.as_bytes())
+}
+
+pub(crate) fn new_plugin_message_id(source_peer_id: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!("{source_peer_id}:{nanos}:{}", rand::random::<u64>())
+}
+
+pub(crate) fn node_role_label(role: &NodeRole) -> String {
+    match role {
+        NodeRole::Worker => "worker".into(),
+        NodeRole::Host { .. } => "host".into(),
+        NodeRole::Client => "client".into(),
     }
 }

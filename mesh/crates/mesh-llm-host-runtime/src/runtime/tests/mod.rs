@@ -78,7 +78,6 @@ async fn build_test_mesh_api_for(node: mesh::Node) -> api::MeshApi {
         model_name: "test-model".to_string(),
         api_port: 3131,
         model_size_bytes: 0,
-        owner_key_path: None,
         plugin_manager,
         affinity_router: affinity::AffinityRouter::default(),
         runtime_data_collector,

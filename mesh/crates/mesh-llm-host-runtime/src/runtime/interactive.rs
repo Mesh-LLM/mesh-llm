@@ -1,4 +1,4 @@
-use crate::api::{MeshApi, RuntimeControlRequest};
+use crate::api::{MeshApi, RuntimeCommand};
 use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseEventKind,
@@ -69,7 +69,7 @@ fn maybe_write_initial_prompt<W: Write>(
 }
 
 pub(crate) fn spawn_handler(
-    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     console_state: MeshApi,
     output_sink: Arc<dyn OutputSink>,
     initial_prompt_mode: InitialPromptMode,
@@ -84,7 +84,7 @@ pub(crate) fn spawn_handler(
 }
 
 pub(crate) fn spawn_handler_with_first_paint_ack(
-    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     console_state: MeshApi,
     output_sink: Arc<dyn OutputSink>,
     initial_prompt_mode: InitialPromptMode,
@@ -128,7 +128,7 @@ pub(crate) fn assert_deferred_initial_prompt_waits_for_runtime_ready() {
 }
 
 fn spawn_line_handler(
-    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     console_state: MeshApi,
     output_sink: Arc<dyn OutputSink>,
     initial_prompt_mode: InitialPromptMode,
@@ -145,7 +145,7 @@ fn spawn_line_handler(
 
 fn spawn_line_handler_with_runtime(
     runtime_handle: &tokio::runtime::Handle,
-    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     console_state: MeshApi,
     output_sink: Arc<dyn OutputSink>,
     initial_prompt_mode: InitialPromptMode,
@@ -192,7 +192,7 @@ fn spawn_line_handler_with_runtime(
                     }
                     Some(InteractiveCommand::Quit) => {
                         if control_tx
-                            .send(RuntimeControlRequest::Shutdown {
+                            .send(RuntimeCommand::Shutdown {
                                 source: "interactive",
                             })
                             .is_err()
@@ -225,7 +225,7 @@ fn spawn_line_handler_with_runtime(
 }
 
 fn spawn_tui_handler(
-    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     console_state: MeshApi,
     output_sink: Arc<dyn OutputSink>,
     initial_prompt_mode: InitialPromptMode,
@@ -265,7 +265,7 @@ fn spawn_tui_handler(
 
 fn run_tui_loop(
     runtime_handle: &tokio::runtime::Handle,
-    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     output_sink: Arc<dyn OutputSink>,
     mut first_paint_ack: Option<tokio::sync::oneshot::Sender<std::io::Result<()>>>,
 ) -> Result<(), TuiLoopError> {
@@ -318,7 +318,7 @@ fn run_tui_loop(
                 TuiControlFlow::Quit => {
                     shutdown_requested = true;
                     if control_tx
-                        .send(RuntimeControlRequest::Shutdown {
+                        .send(RuntimeCommand::Shutdown {
                             source: "interactive",
                         })
                         .is_err()
@@ -350,7 +350,7 @@ fn run_tui_loop(
     if shutdown_requested
         && !shutdown_sent
         && control_tx
-            .send(RuntimeControlRequest::Shutdown {
+            .send(RuntimeCommand::Shutdown {
                 source: "interactive",
             })
             .is_err()

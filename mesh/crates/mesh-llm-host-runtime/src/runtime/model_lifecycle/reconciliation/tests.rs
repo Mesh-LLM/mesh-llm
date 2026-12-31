@@ -554,7 +554,7 @@ mod synthetic {
                 ..Default::default()
             });
             let (resp, rx) = tokio::sync::oneshot::channel();
-            let request = api::RuntimeControlRequest::Load {
+            let request = api::RuntimeCommand::Load {
                 spec: intent.canonical_model_ref.clone(),
                 profile: intent.profile.clone(),
                 config_model_id: None,

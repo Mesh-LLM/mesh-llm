@@ -428,6 +428,8 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::LOCAL_INFERENCE_OBSERVATION.to_string(),
                         mesh_llm_plugin::host_capabilities::LOCAL_CHANNELS.to_string(),
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
+                        mesh_llm_plugin::host_capabilities::RUNTIME_CONTROL.to_string(),
+                        mesh_llm_plugin::host_capabilities::OWNER_HTTP_BINDINGS.to_string(),
                         mesh_llm_plugin::host_capabilities::STAGE_SESSION.to_string(),
                         mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
                         mesh_llm_plugin::host_capabilities::VIRTUAL_MODEL_DECISIONS.to_string(),

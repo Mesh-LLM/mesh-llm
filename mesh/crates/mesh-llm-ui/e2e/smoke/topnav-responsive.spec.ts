@@ -12,7 +12,7 @@ async function readTopNavMetrics(page: Page) {
     const themeButton = document.querySelector('[aria-label^="Theme:"]')
     const preferencesButton = document.querySelector('[aria-label="Open interface preferences"]')
     const fullTabLabels = [...document.querySelectorAll('a')].filter((element) =>
-      ['Network', 'Chat', 'Configuration'].includes((element.textContent ?? '').trim())
+      ['Chat', 'Configuration'].includes((element.textContent ?? '').trim())
     )
 
     const isVisible = (element: Element | null): element is Element => {
@@ -52,7 +52,7 @@ async function readTopNavMetrics(page: Page) {
 
 test('top navigation stays on one row at every responsive breakpoint', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Your private mesh' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Prompt' })).toBeVisible()
 
   for (const width of BREAKPOINT_WIDTHS) {
     await page.setViewportSize({ width, height: 1133 })
@@ -69,7 +69,7 @@ test('top navigation stays on one row at every responsive breakpoint', async ({ 
         } else {
           responsiveControlsReady =
             !metrics.compactNavigationVisible &&
-            metrics.fullTabLabels.join('|') === 'Network|Chat|Configuration' &&
+            metrics.fullTabLabels.join('|') === 'Chat|Configuration' &&
             metrics.apiTargetVisible &&
             !metrics.actionsMenuVisible &&
             metrics.joinButtonVisible &&
@@ -98,7 +98,6 @@ test('top navigation stays on one row at every responsive breakpoint', async ({ 
     } else {
       expect(metrics.compactNavigationVisible, `${width}px desktop state hides primary icon navigation`).toBe(false)
       expect(metrics.fullTabLabels, `${width}px desktop state shows full primary labels`).toEqual([
-        'Network',
         'Chat',
         'Configuration'
       ])

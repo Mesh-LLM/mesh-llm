@@ -254,7 +254,7 @@ struct WaitingNode {
     node: Node,
     state: RunAutoRuntimeState,
     target_tx: Arc<watch::Sender<ModelTargets>>,
-    control: mpsc::UnboundedSender<crate::api::RuntimeControlRequest>,
+    control: mpsc::UnboundedSender<crate::api::RuntimeCommand>,
     events: mpsc::UnboundedSender<super::super::RuntimeEvent>,
     survey: SurveyTelemetry,
     ready: StartupReadyReporter,

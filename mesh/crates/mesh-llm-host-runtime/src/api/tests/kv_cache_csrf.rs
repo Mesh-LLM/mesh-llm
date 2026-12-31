@@ -74,25 +74,6 @@ async fn kv_cache_clear_rejects_a_cross_origin_loopback_simple_request() {
     );
 }
 
-/// The owner-control fan-out reaches every owned endpoint, so it is the
-/// highest-blast-radius of the three and follows the same rule.
-#[tokio::test]
-async fn kv_cache_control_fanout_rejects_a_non_json_content_type() {
-    let response = send_kv_cache_request(kv_cache_request(
-        "POST",
-        "/api/runtime/control/kv-cache",
-        "application/x-www-form-urlencoded",
-        "http://localhost:5173",
-        "operation=clear",
-    ))
-    .await;
-
-    assert!(
-        response.starts_with("HTTP/1.1 415"),
-        "control fan-out accepted a form body instead of requiring JSON: {response}"
-    );
-}
-
 /// A request that carries no `Content-Type` at all cannot be shown to have
 /// avoided a preflight, so it is rejected too.
 #[tokio::test]

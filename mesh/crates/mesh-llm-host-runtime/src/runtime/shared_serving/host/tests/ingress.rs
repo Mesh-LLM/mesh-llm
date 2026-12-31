@@ -133,7 +133,6 @@ async fn attachment_rejects_unadmitted_http_and_stage_transport() {
     tokio::time::timeout(Duration::from_secs(3), stage.closed())
         .await
         .unwrap();
-    assert!(node.control_listener.lock().await.is_none());
     drop(attachment);
     assert!(fixture.request(1, "beta").await.starts_with("HTTP/1.1 200"));
     outsider.close().await;

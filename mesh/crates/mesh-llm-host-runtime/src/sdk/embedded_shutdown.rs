@@ -30,7 +30,7 @@ impl EmbeddedServeHandle {
         drop(self.native_node.take());
         self.shutdown.send_replace(true);
         if let Some(tx) = self.control_tx.take() {
-            let _ = tx.send(crate::api::RuntimeControlRequest::Shutdown { source });
+            let _ = tx.send(crate::api::RuntimeCommand::Shutdown { source });
         }
     }
 }

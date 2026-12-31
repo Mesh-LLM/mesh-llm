@@ -1016,7 +1016,31 @@ async fn finish_plugin_response(
 
 /// Route a model-bearing or model-less request: local candidates unless
 /// `x-mesh-target`/`x-mesh-exclude` force this node out of consideration.
-async fn route_prepared_request(
+///
+/// Construct the large dispatch future outside the residency poll frame.
+/// Each of its warm, cold and fallback paths can otherwise reserve space
+/// for a separate copy, even though only one path runs per request.
+fn route_prepared_request(
+    local_execution_only: bool,
+    tcp_stream: ClientStream,
+    request: &mut proxy::BufferedHttpRequest,
+    ctx: &IngressRouteContext<'_>,
+    effective_model: Option<&str>,
+    required_tokens: Option<u32>,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> impl Future<Output = proxy::RouteDispatchOutcome> {
+    Box::pin(dispatch_prepared_request(
+        local_execution_only,
+        tcp_stream,
+        request,
+        ctx,
+        effective_model,
+        required_tokens,
+        route_observer,
+    ))
+}
+
+async fn dispatch_prepared_request(
     local_execution_only: bool,
     tcp_stream: ClientStream,
     request: &mut proxy::BufferedHttpRequest,
@@ -1069,7 +1093,7 @@ async fn route_prepared_request(
         }
 
         if forced_remote || !has_available_candidates(ctx.targets, model_name) {
-            return route_missing_local_model(
+            return Box::pin(route_missing_local_model(
                 tcp_stream,
                 request,
                 ctx,
@@ -1078,7 +1102,7 @@ async fn route_prepared_request(
                 &excluded,
                 required_tokens,
                 route_observer,
-            )
+            ))
             .await;
         }
 
@@ -1216,7 +1240,13 @@ async fn route_prepared_request(
         outcome
     } else {
         // No model specified — generic fallback routing to first available target.
-        unnamed_model::route_unnamed_model_request(tcp_stream, request, ctx, route_observer).await
+        Box::pin(unnamed_model::route_unnamed_model_request(
+            tcp_stream,
+            request,
+            ctx,
+            route_observer,
+        ))
+        .await
     }
 }
 

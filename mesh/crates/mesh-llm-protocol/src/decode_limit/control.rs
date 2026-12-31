@@ -1,4 +1,4 @@
-//! Decode limits for the host's tunnel, owner and Skippy stage messages.
+//! Decode limits for the host's tunnel and Skippy stage messages.
 
 use super::*;
 use skippy_protocol::proto::stage;
@@ -7,56 +7,6 @@ use skippy_protocol::proto::stage;
 mod tests;
 
 const TUNNEL_MAP: &[Field] = &[messages::<wire::TunnelEntry>(2, &[])];
-
-const PLUGIN: &[Field] = &[texts(4)];
-const MODEL: &[Field] = &[message(5, &[]), message(6, &[])];
-const CONFIG: &[Field] = &[
-    message(2, &[]),
-    messages::<wire::NodeModelEntry>(3, MODEL),
-    messages::<wire::NodePluginEntry>(4, PLUGIN),
-    message(6, REQUIREMENTS),
-];
-const APPROVAL: &[Field] = &[message(3, &[texts(1)])];
-const APPLY_CONFIG: &[Field] = &[
-    message(4, CONFIG),
-    messages::<wire::OwnerControlPluginCommandApproval>(5, APPROVAL),
-];
-const MODEL_COMMAND: &[Field] = &[message(3, &[])];
-const OWNER_REQUEST: &[Field] = &[
-    message(2, &[]),
-    message(3, &[]),
-    message(4, APPLY_CONFIG),
-    message(5, &[]),
-    message(6, MODEL_COMMAND),
-    message(7, MODEL_COMMAND),
-    message(8, MODEL_COMMAND),
-    message(9, MODEL_COMMAND),
-    message(10, &[]),
-];
-const SNAPSHOT: &[Field] = &[message(4, CONFIG)];
-const WATCH: &[Field] = &[message(1, &[]), message(2, SNAPSHOT), message(3, SNAPSHOT)];
-const APPLIED: &[Field] = &[messages::<wire::ConfigDiagnostic>(6, &[])];
-const INVENTORY: &[Field] = &[messages::<wire::OwnerControlInventoryEntry>(
-    1,
-    &[message(4, MODEL_METADATA)],
-)];
-const OWNER_RESPONSE: &[Field] = &[
-    message(2, &[message(1, SNAPSHOT)]),
-    message(3, WATCH),
-    message(4, APPLIED),
-    message(5, &[message(1, SNAPSHOT), message(2, INVENTORY)]),
-    message(6, MODEL_COMMAND),
-    message(7, MODEL_COMMAND),
-    message(8, MODEL_COMMAND),
-    message(9, MODEL_COMMAND),
-    message(10, &[]),
-];
-const OWNER_CONTROL: &[Field] = &[
-    message(2, &[message(1, &[])]),
-    message(3, OWNER_REQUEST),
-    message(4, OWNER_RESPONSE),
-    message(5, &[]),
-];
 
 const ADMISSION_PROFILE: &[Field] = &[texts(8), texts(9), texts(10), texts(11)];
 const ADMISSION: &[Field] = &[
@@ -110,10 +60,6 @@ pub fn decode_tunnel_map(buf: &[u8]) -> Result<wire::TunnelMap> {
     decode_within(TUNNEL_MAP, buf)
 }
 
-pub fn decode_owner_control(buf: &[u8]) -> Result<wire::OwnerControlEnvelope> {
-    decode_within(OWNER_CONTROL, buf)
-}
-
 pub fn decode_stage_request(buf: &[u8]) -> Result<stage::StageControlRequest> {
     decode_within(STAGE_REQUEST, buf)
 }
@@ -123,7 +69,7 @@ pub fn decode_stage_response(buf: &[u8]) -> Result<stage::StageControlResponse> 
 }
 
 /// Decodes a message that is all from one sender, so all of it is refused if it
-/// would take too much. [`MAX_GROWTH`] isn't for these: a short but valid config
+/// would take too much. [`MAX_GROWTH`] isn't for these: a short but valid message
 /// may grow more, and that does no harm.
 fn decode_within<T: Message + Default>(fields: &[Field], buf: &[u8]) -> Result<T> {
     let size = decoded_size(buf, fields)?.total;

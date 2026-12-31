@@ -174,10 +174,6 @@ Save the signed bootstrap token in `invite.txt` on the joining machine.
 mesh-llm serve --join-file invite.txt
 ```
 
-- `mesh-llm runtime bootstrap --port 3131` should show the local owner-control
-  bootstrap policy used by the node.
-- `curl -s http://localhost:3131/api/runtime/control-bootstrap | jq .` should
-  report the same local bootstrap policy in JSON form.
 - Admission failures for nodes that miss the certified-build gate should be
   deterministic. In human-facing prose this is "certified build required";
   the machine reason codes surfaced by logs, status, and evidence are
@@ -801,8 +797,7 @@ The control plane uses QUIC ALPN `mesh-llm/1` with the `meshllm.node.v1` protobu
 | 0x0c | CONFIG_PUSH | reserved legacy mesh-plane config stream ID; do not reuse |
 | 0x0d | STREAM_SUBPROTOCOL | protobuf `MeshSubprotocolOpen`, then subprotocol-owned bytes |
 
-Config and inventory mutation must use `mesh-llm-control/2`; `mesh-llm/1` no longer dispatches request/response handlers for the reserved 0x0b/0x0c config stream IDs. Raw TCP relay streams (0x02 RPC, 0x04 HTTP) are unchanged.
-
+Use Operator over `mesh-operator/1` for remote config changes and inventory scans. Mesh keeps stream IDs 0x0b and 0x0c reserved. Raw TCP relay streams (0x02 RPC, 0x04 HTTP) are unchanged.
 
 ### Verifying protobuf gossip in logs
 
@@ -840,7 +835,11 @@ cached and a worker does not:
 - Integrity check: corrupt or same-sized cached artifacts must be refetched or
   rejected by SHA-256 verification before stage load.
 
-### 13. Mixed-version owner-control coexistence
+### Operator and mixed-version Mesh peers
+
+Check that a released Mesh node and a current node can join, gossip, and
+route inference over the public Mesh plane. Stream IDs `0x0b` and `0x0c`
+remain reserved.
 
 Use separate test profiles, node identities and ports. Record the versions
 of both binaries. First run the released binary as the host and the current
@@ -848,79 +847,15 @@ one as the joiner, then reverse their roles. In each direction, check
 `/api/status`, list the host's model through `/v1/models` on the joiner and
 send a chat request through it. Test public discovery separately if needed.
 
-For owner control, use two current nodes signed by the same owner. Confirm
-that the target's bootstrap output reports `enabled=true` and
-`requires_explicit_remote_endpoint=true`. If owner control is disabled,
-configure a signed owner keystore before testing remote operations. Run
-bootstrap on the target, then use its endpoint on the requester. Replace
-`<control-endpoint>` below and adjust the local console ports as needed.
-
-```bash
-# POST and DELETE here need the token that the node writes when it starts.
-mesh_curl() {
-  printf 'Authorization: Bearer %s' \
-    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
-    curl -sS --noproxy localhost -H @- "$@"
-}
-
-mesh-llm runtime bootstrap --port 3131 --json
-mesh-llm runtime get-config --port 3131 --endpoint '<control-endpoint>' --json
-mesh-llm runtime scan-refresh --port 3131 --endpoint '<control-endpoint>' --json
-curl -s localhost:3131/api/runtime/control-bootstrap | jq .
-mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>"}' | jq .
-mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>"}' | jq .
-```
-
-For a manual current/current scan-refresh check:
-
-1. Start two current nodes with owner-control enabled and signed by the same
-   owner. Obtain the target's endpoint from the target node's loopback
-   `runtime bootstrap --json` output and transfer it to the requester out of
-   band. Do not derive it from public status or a peer ID.
-2. From the requester, run `runtime scan-refresh --endpoint <token> --json`.
-   Assert `target_node_id` is the target, `disposition` is `executed` or
-   `coalesced`, inventory entries are strictly sorted by
-   `canonical_model_ref`, sizes are present, and any compact metadata remains
-   attached to the matching entry.
-3. Start two concurrent scans. Assert one may report `executed` and the joined
-   caller reports `coalesced`, both payloads contain the same entries, and the
-   target performs only one loader scan.
-4. Retry from a requester signed by a different owner and with a request bound
-   to the wrong target ID. Assert structured `unauthorized` and
-   `target_node_mismatch` failures respectively, with no inventory mutation.
-5. Exercise the hidden `runtime refresh-inventory` or
-   `POST /api/runtime/control/refresh-inventory` compatibility alias and assert
-   its snapshot-only response shape is unchanged. Separately decode a frozen
-   snapshot-only wire response with the new client and assert success with
-   `inventory = null` / no disposition.
-6. Force a scan loader error and assert all joined callers fail while the last
-   good runtime inventory and model advertisement remain unchanged.
-7. Inspect logs, `/api/status`, peer state, and public gossip evidence. Endpoint
-   tokens and raw inventory command results must not appear there; only the
-   existing successful available-model projection may change.
-
-Transport-focused evidence must also cover rejection of outbound and inbound
-frames over 8 MiB, 2-second open/handshake/write deadlines, 5-second unary and
-watch-accept deadlines, the 30-second scan deadline, non-zero request IDs after
-wraparound, and the 32-worker per-connection ceiling. An accepted watch must
-remain open rather than inherit a unary timeout.
-
-Failure interpretation:
-
-- `control_endpoint_required`: you did not use the explicit bootstrap endpoint.
-- `control_unsupported`: the target does not negotiate `mesh-llm-control/2`; this should not silently downgrade.
-- `control_unavailable`: listener, token, network path, or local owner-key loading failed.
-- `unauthorized`: same-owner authentication failed.
-- `revision_conflict`: the apply CAS revision is stale; re-read before retrying.
-- `legacy_json_unsupported`: a legacy mesh-plane frame was sent to the owner-control ALPN.
-
-Check that a client can still read a legacy snapshot-only refresh response.
-Record missing inventory metadata as unsupported by that peer. Mesh-plane
-stream IDs `0x0b` and `0x0c` remain reserved.
+Validate remote administration separately with the
+[Operator plugin](https://github.com/Mesh-LLM/operator-plugin). On an isolated
+current Mesh node, install Operator, configure a loopback listener, and use
+a same-owner client identity to read and apply configuration over
+`mesh-operator/1`. Retry with the old revision to confirm that the stale
+write is rejected. Check that a different owner cannot read configuration.
+Run an inventory refresh and check that the entries are returned in
+canonical order. Finally, start Mesh without Operator and verify that the
+former bootstrap and configuration forwarding routes return HTTP 404.
 
 ## Daemon lifecycle certification
 
@@ -945,18 +880,10 @@ for the settings.
 | Set and clear an activity override | Check `GET /api/runtime/activity` before and after. Confirm only coarse activity state is exposed. |
 | Stop the test node | Check the child process and its listeners have exited. |
 
-## Mixed-version lifecycle certification
-
-Use the [owner-control commands](../USAGE.md#operator-commands) with the
-target's explicit bootstrap endpoint. Exercise `load-model`, `ensure-model`,
-`drain-model` and `unload-model` on a current target. Check both acceptance
-and the eventual runtime state. Acknowledging an intent does not prove that a
-model has loaded.
-
-Repeat against a released target. Check which commands its version supports.
-For older targets missing a command, distinguish a structured unsupported
-response from a missing HTTP route or a failed connection. Record the
-versions and outcome separately from the routed chat check.
+For remote lifecycle checks, use [Operator](../USAGE.md#operator-administration)
+with a same-owner client and an explicit target. Test load, ensure, drain
+and unload. Verify the resulting runtime state after each accepted intent
+and confirm the target's durable configuration remains unchanged.
 
 ## Single-machine testing with ephemeral keys
 

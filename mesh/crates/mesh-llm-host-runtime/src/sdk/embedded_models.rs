@@ -22,7 +22,7 @@ impl EmbeddedServeHandle {
             .context("embedded mesh runtime control channel is unavailable")?;
         let (resp, response) = tokio::sync::oneshot::channel();
         control
-            .send(crate::api::RuntimeControlRequest::DiscoverModels { resp })
+            .send(crate::api::RuntimeCommand::DiscoverModels { resp })
             .map_err(|_| anyhow::anyhow!("embedded mesh runtime control channel is closed"))?;
         response
             .await
@@ -49,7 +49,7 @@ mod tests {
         };
         let runtime = tokio::spawn(async move {
             match requests.recv().await.expect("discovery request") {
-                crate::api::RuntimeControlRequest::DiscoverModels { resp } => {
+                crate::api::RuntimeCommand::DiscoverModels { resp } => {
                     let _ = resp.send(Ok(Vec::new()));
                 }
                 _ => panic!("expected model discovery"),

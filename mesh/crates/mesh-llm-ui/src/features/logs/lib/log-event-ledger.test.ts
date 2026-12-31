@@ -43,6 +43,7 @@ describe('log event ledger model', () => {
     ['mesh_auto_join_succeeded', 'system'],
     ['mesh_quic_inbound_accepted', 'quic'],
     ['mesh_control_alpn_rejected', 'quic'],
+    ['runtime_control_operation', 'system'],
     ['gossip_direct_peer_promoted', 'gossip'],
     ['iroh_test_event', 'system'],
     ['mesh_iroh_test_event', 'system'],

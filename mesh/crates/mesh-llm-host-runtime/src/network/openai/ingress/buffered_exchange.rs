@@ -223,7 +223,7 @@ pub(super) async fn handle_buffered_api_request(
     lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
 }
 
-async fn dispatch_resolved_ingress_route(
+fn dispatch_resolved_ingress_route(
     tcp_stream: ClientStream,
     request: &mut proxy::BufferedHttpRequest,
     ctx: &IngressRouteContext<'_>,
@@ -231,19 +231,22 @@ async fn dispatch_resolved_ingress_route(
     routing_model: &mut Option<String>,
     required_tokens: Option<u32>,
     route_observer: OpenAiRouteObserver<'_>,
-) -> proxy::RouteDispatchOutcome {
+) -> impl Future<Output = proxy::RouteDispatchOutcome> {
+    use futures_util::future::Either;
+
+    // Construct only the selected route here. Poll it directly so a WebSocket
+    // turn need not retain another dispatch frame while relaying responses.
     if automatic_single_model && routing_model.is_some() {
-        automatic_dispatch::dispatch(
+        Either::Left(Box::pin(automatic_dispatch::dispatch(
             tcp_stream,
             request,
             ctx,
             routing_model,
             required_tokens,
             route_observer,
-        )
-        .await
+        )))
     } else {
-        route_request(
+        Either::Right(Box::pin(route_request(
             false,
             tcp_stream,
             request,
@@ -251,8 +254,7 @@ async fn dispatch_resolved_ingress_route(
             routing_model.as_deref(),
             required_tokens,
             route_observer,
-        )
-        .await
+        )))
     }
 }
 

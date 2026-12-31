@@ -37,7 +37,7 @@ impl StoredAuditDetail {
         self.subject_kind = self.subject_kind.filter(|value| {
             matches!(
                 value.as_str(),
-                "runtime" | "model" | "runtime_instance" | "cli_command" | "mesh_peer"
+                "runtime" | "model" | "runtime_instance" | "cli_command" | "plugin" | "mesh_peer"
             )
         });
         self.subject_id = bounded_audit_value(self.subject_id);

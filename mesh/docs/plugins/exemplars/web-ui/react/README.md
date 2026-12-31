@@ -31,8 +31,8 @@ repackage and reinstall the archive, and restart the example node.
   manifest IDs `overview` and `page-actions` to mount functions. Each mount gets
   its own React root and calls `root.unmount()` when the host removes it.
 - **Theme and settings.** The sample styles its own elements with
-  `host.appearance.tokens` and reads `host.config.visible.settings`. The host's
-  schema controls handle editing and saving `retention_days`.
+  `host.appearance.tokens` and reads `host.config.visible.settings`. Use the
+  [plugin settings API](../README.md#persisted-setting-reproduction) to save `retention_days`.
 - **A request-inspector contribution.** Declare a `logs_request` contribution
   in your manifest and register a mount under the same ID in `contributions`.
   The host passes `requestId` and, when available, `exchangeId`. For a shipped

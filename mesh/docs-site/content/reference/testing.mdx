@@ -92,12 +92,12 @@ node with `mesh-llm status` and `GET /api/status` on the management port.
 | `best_effort` | Bad eager model records failure while durable surfaces stay up. |
 | `fail_fast` | Bad eager model terminates startup nonzero. |
 | Local lifecycle | CLI and REST load/unload work; model and exact-instance unload are distinct. |
-| Owner lifecycle | Same-owner load, unload, ensure, and drain return accepted intents and converge on the target. |
+| Operator lifecycle | Same-owner load, unload, ensure, and drain return accepted intents and converge on the target. |
 | Activity admission | `pause_remote`, `pause_all`, and `reduce_priority` match the ingress matrix; PUT/DELETE override round-trips. |
 | Plugin-only routing | `openai-endpoint` models and completion work with no `[[models]]` and no local model process. |
-| Mixed versions | Test routed inference in both directions. Check the supported owner-control commands for each version. |
+| Mixed versions | Test routed inference in both directions. Check Operator separately on compatible hosts. |
 
-For owner lifecycle, verify explicit endpoint pinning, wrong-owner and
+For [Operator](https://github.com/Mesh-LLM/operator-plugin), verify explicit endpoint pinning, wrong-owner and
 wrong-target rejection, session-only persistence, in-flight drain completion,
 and forced unload at the deadline. For activity, verify pause changes admission
 without unloading the model and that only coarse state is advertised.
@@ -123,7 +123,7 @@ inference quality, memory use and performance.
 | Session startup or eviction | [Native model hot loading](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/TESTING.md#native-model-hot-loading) |
 | Worker loss and recovery | [Split startup and recovery](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/TESTING.md#14-forced-split-on-one-machine) |
 | Membership or routing | [Peer loss and rejoin](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/TESTING.md#resilience) |
-| Owner control | [Mixed-version checks](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/TESTING.md#13-mixed-version-owner-control-coexistence) |
+| Operator | [Mixed-version checks](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/TESTING.md#operator-and-mixed-version-mesh-peers) |
 
 ## Cleanup
 

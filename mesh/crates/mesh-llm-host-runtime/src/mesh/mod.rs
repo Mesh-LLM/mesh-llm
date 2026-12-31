@@ -88,6 +88,7 @@ mod direct_rescue;
 mod gossip;
 pub(crate) mod heartbeat;
 mod host_role_claims;
+mod local_inventory;
 pub(crate) mod model_identity;
 mod model_requirements;
 pub(crate) mod native_inference;
@@ -95,9 +96,6 @@ mod node;
 mod node_identity;
 mod node_requirements;
 mod operational_logging;
-mod owner_control;
-mod owner_control_response;
-mod owner_lifecycle_cache;
 pub(crate) mod peer_evidence;
 pub(crate) mod peer_models;
 mod peer_state;
@@ -111,6 +109,7 @@ pub(crate) mod private_nodes;
 mod private_scope;
 pub(crate) mod request_tier;
 pub mod requirements;
+pub(crate) mod runtime_config;
 mod signed_records;
 mod stage_artifacts;
 mod stage_proto;
@@ -136,14 +135,15 @@ pub(crate) use model_identity::public_model_id_from_identity;
 pub(crate) use model_requirements::model_requires_unsupported_channel;
 use node_identity::*;
 #[cfg(test)]
-use operational_logging::capture_mesh_operational_audits;
+pub(crate) use operational_logging::capture_mesh_operational_audits;
 use operational_logging::{
     MeshHandlerFailureBoundary, MeshOperationalEvent, MeshPeerRemovalReason,
     MeshPolicyRejectionReason, MeshQuicInboundOutcome, mesh_peer_operational_context,
     record_mesh_operational_event, record_mesh_operational_event_with_context,
 };
-use owner_control::*;
-use owner_lifecycle_cache::*;
+pub(crate) use operational_logging::{
+    RuntimeControlOperation, RuntimeControlRefusalReason, record_runtime_control_operation,
+};
 use peer_state::*;
 #[cfg(test)]
 use plugin_mesh::*;
@@ -196,7 +196,7 @@ pub(crate) use peer_models::{
     routes_model,
 };
 pub(crate) use peer_state::{
-    ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS,
+    ClaimedLogHead, DEAD_PEER_TTL, PEER_STALE_SECS, endpoint_id_hex, new_plugin_message_id,
     peer_has_observed_liveness, resolve_peer_leaving,
 };
 #[expect(

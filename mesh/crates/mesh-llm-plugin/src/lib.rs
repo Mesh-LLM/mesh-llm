@@ -151,6 +151,117 @@ pub mod host_capabilities {
     /// `supports_system_one` and serves `inference/decisions` on the plugin
     /// inference RPC bridge (see [`crate::PluginContext::decide`]).
     pub const VIRTUAL_MODEL_DECISIONS: &str = "virtual_model_decisions.v1";
+    /// The host answers `RuntimeControlRequest`: privileged host operations
+    /// (configuration, model inventory and lifecycle, disk prompt cache) on
+    /// behalf of a plugin the operator installed. One capability covers the
+    /// family of verbs; a plugin declares it in its manifest capabilities so
+    /// an older host refuses it at startup instead of answering an error on
+    /// the first call. The host decides which operations of the family it
+    /// serves, so this never grows a per-operation capability.
+    pub const RUNTIME_CONTROL: &str = "runtime_control.v1";
+
+    /// The host checks the owner credential before invoking OWNER HTTP bindings.
+    pub const OWNER_HTTP_BINDINGS: &str = "owner_http_bindings.v1";
+
+    /// A host capability one manifest asks for, and how to see that it does.
+    ///
+    /// The manifest expresses requirements in several shapes (a required hook,
+    /// a required status contribution, a local channel, a capability name), so
+    /// each shape is one row here rather than one branch in the check.
+    struct Requirement {
+        /// Host capability the manifest needs (`InitializeRequest.host_capabilities`).
+        capability: &'static str,
+        /// Why a host without it cannot run this plugin.
+        message: &'static str,
+        /// Whether this manifest requires the capability.
+        required: fn(&crate::proto::PluginManifest) -> bool,
+    }
+
+    const REQUIREMENTS: &[Requirement] = &[
+        Requirement {
+            capability: OPENAI_EXCHANGE,
+            message: "host does not support required openai_exchange.v1 contract",
+            required: |manifest| {
+                manifest
+                    .openai_exchange_hook
+                    .as_ref()
+                    .is_some_and(|hook| hook.required)
+            },
+        },
+        Requirement {
+            capability: PLUGIN_STATUS,
+            message: "host does not support required plugin_status.v1 contributions",
+            required: |manifest| {
+                manifest
+                    .plugin_status
+                    .as_ref()
+                    .is_some_and(|status| status.required)
+            },
+        },
+        Requirement {
+            capability: LOCAL_INFERENCE_OBSERVATION,
+            message: "host does not support required local_inference_observation.v1 observation",
+            required: |manifest| {
+                manifest
+                    .inference_observation
+                    .as_ref()
+                    .is_some_and(|observation| observation.required)
+            },
+        },
+        Requirement {
+            capability: LOCAL_CHANNELS,
+            message: "host does not support required local_channels.v1 channels",
+            required: |manifest| manifest.mesh_channels.iter().any(|channel| channel.local),
+        },
+        Requirement {
+            capability: REQUEST_TRANSFORM,
+            message: "host does not support required request_transform.v1 transforms",
+            required: |manifest| declares_capability(manifest, REQUEST_TRANSFORM),
+        },
+        Requirement {
+            capability: STAGE_SESSION,
+            message: "host does not support required stage_session.v1 events",
+            required: |manifest| declares_capability(manifest, STAGE_SESSION),
+        },
+        Requirement {
+            capability: OPERATION_APPROVAL,
+            message: "host does not support required operation_approval.v1 approvals",
+            required: |manifest| declares_capability(manifest, OPERATION_APPROVAL),
+        },
+        Requirement {
+            capability: OWNER_HTTP_BINDINGS,
+            message: "host does not support required owner_http_bindings.v1 authorization",
+            required: |manifest| {
+                manifest
+                    .http_bindings
+                    .iter()
+                    .any(|binding| binding.access == crate::proto::HttpBindingAccess::Owner as i32)
+            },
+        },
+        Requirement {
+            capability: RUNTIME_CONTROL,
+            message: "host does not support required runtime_control.v1 operations",
+            required: |manifest| declares_capability(manifest, RUNTIME_CONTROL),
+        },
+        Requirement {
+            capability: MODEL_SOURCE,
+            message: "host does not support required model_source.v1 model sources",
+            required: |manifest| {
+                manifest
+                    .model_source
+                    .as_ref()
+                    .map(|declaration| declaration.required)
+                    .unwrap_or_else(|| declares_capability(manifest, MODEL_SOURCE))
+            },
+        },
+    ];
+
+    fn declares_capability(manifest: &crate::proto::PluginManifest, name: &str) -> bool {
+        manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == name)
+    }
 
     /// Why a plugin with `manifest` cannot run on this host: a capability its
     /// manifest requires that the host does not list.
@@ -159,76 +270,12 @@ pub mod host_capabilities {
         host_supports: impl Fn(&str) -> bool,
     ) -> Option<&'static str> {
         let manifest = manifest?;
-        if manifest
-            .openai_exchange_hook
-            .as_ref()
-            .is_some_and(|hook| hook.required)
-            && !host_supports(OPENAI_EXCHANGE)
-        {
-            return Some("host does not support required openai_exchange.v1 contract");
-        }
-        if manifest
-            .plugin_status
-            .as_ref()
-            .is_some_and(|status| status.required)
-            && !host_supports(PLUGIN_STATUS)
-        {
-            return Some("host does not support required plugin_status.v1 contributions");
-        }
-        if manifest
-            .inference_observation
-            .as_ref()
-            .is_some_and(|observation| observation.required)
-            && !host_supports(LOCAL_INFERENCE_OBSERVATION)
-        {
-            return Some(
-                "host does not support required local_inference_observation.v1 observation",
-            );
-        }
-        if manifest.mesh_channels.iter().any(|channel| channel.local)
-            && !host_supports(LOCAL_CHANNELS)
-        {
-            return Some("host does not support required local_channels.v1 channels");
-        }
-        if manifest
-            .capabilities
+        REQUIREMENTS
             .iter()
-            .any(|capability| capability == REQUEST_TRANSFORM)
-            && !host_supports(REQUEST_TRANSFORM)
-        {
-            return Some("host does not support required request_transform.v1 transforms");
-        }
-        if manifest
-            .capabilities
-            .iter()
-            .any(|capability| capability == STAGE_SESSION)
-            && !host_supports(STAGE_SESSION)
-        {
-            return Some("host does not support required stage_session.v1 events");
-        }
-        // An approver on a host that asks nobody must say so rather than run.
-        if manifest
-            .capabilities
-            .iter()
-            .any(|capability| capability == OPERATION_APPROVAL)
-            && !host_supports(OPERATION_APPROVAL)
-        {
-            return Some("host does not support required operation_approval.v1 approvals");
-        }
-        let requires_model_source = manifest
-            .model_source
-            .as_ref()
-            .map(|declaration| declaration.required)
-            .unwrap_or_else(|| {
-                manifest
-                    .capabilities
-                    .iter()
-                    .any(|capability| capability == MODEL_SOURCE)
-            });
-        if requires_model_source && !host_supports(MODEL_SOURCE) {
-            return Some("host does not support required model_source.v1 model sources");
-        }
-        None
+            .find(|requirement| {
+                (requirement.required)(manifest) && !host_supports(requirement.capability)
+            })
+            .map(|requirement| requirement.message)
     }
 }
 

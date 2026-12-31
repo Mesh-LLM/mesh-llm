@@ -400,7 +400,7 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
 ### Operating modes
 
 - **`serve`** (default, also when the field is absent): the daemon starts mesh
-  gossip, discovery, tunnels, management, owner-control, OpenAI ingress, and
+  gossip, discovery, tunnels, management, OpenAI ingress, and
   plugins before resolving models. Configured and CLI models load eagerly as
   startup intents.
 - **`client`**: read-only safety boundary. The node joins the mesh and routes
@@ -410,7 +410,7 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
   or `on_demand`, or remove the model flags.
 - **`on_demand`**: the daemon starts worker-capable but idle. Configured models
   are preference/candidate metadata, not eager intents. Models load only when
-  explicitly requested through local commands, owner-control lifecycle
+  explicitly requested through local commands, Operator lifecycle
   commands, advisory local demand, or explicit CLI `--model`/`--gguf`
   arguments. Explicit CLI models remain eager startup intents.
 
@@ -463,7 +463,7 @@ With this setting:
   refusal error above.
 
 `runtime.mode = "client"` also stops peer stage loads, but it stops all local
-serving too. Owner-control `load` and `ensure` commands are not affected: they
+serving too. Operator `load` and `ensure` commands are not affected: they
 come from a node with this node's owner key, and they only start models listed
 in this node's config.
 
@@ -481,7 +481,7 @@ the daemon detects host activity and adapts inference admission:
   - `pause_remote` (default): reject new inbound QUIC HTTP and stage transport
     work; local API/OpenAI/plugin work continues.
   - `pause_all`: also reject local OpenAI/plugin model dispatch. Management,
-    owner-control, health, status, and unload/drain remain reachable.
+    health, status, and unload/drain remain reachable.
   - `reduce_priority`: keep admissions open and invoke the best-effort priority
     controller. May surface degraded status on failure.
 - `advertisement`: how to advertise admission state to mesh peers:
@@ -554,11 +554,10 @@ Coexistence is represented by capability booleans (`worker_capable`,
 
 ### Compatibility
 
-Additive defaulted TOML needs no config-version bump. Canonical config still
-travels as TOML. Public `/0` and `/1` ALPN remain unchanged. Owner-control ALPN
-remains unchanged. Old peers treat missing admission as eligible (legacy
-behavior). New lifecycle commands may return typed `CONTROL_UNSUPPORTED` on
-older hosts.
+The new settings have defaults and need no config-version bump. Older
+peers treat missing admission data as eligible. Mesh join, gossip and routing
+remain compatible across versions. For remote administration, see
+[Operator administration](#operator-administration).
 
 The example below shows every configuration section with annotations. All
 sections and fields are optional unless noted. A setting you leave out keeps its
@@ -592,14 +591,6 @@ version = 1
 # "pinned" — require an explicit device= in every model or in [defaults.hardware]
 assignment = "auto"
 parallel   = 2        # total parallel inference slots across all models
-
-# ---------------------------------------------------------------------------
-# Node identity and network
-# ---------------------------------------------------------------------------
-
-[owner_control]
-bind           = "0.0.0.0:7447"          # QUIC listen address
-advertise_addr = "203.0.113.10:7447"     # address announced to peers (same port as bind)
 
 # ---------------------------------------------------------------------------
 # Telemetry
@@ -1591,230 +1582,47 @@ curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
 The guardrail mode update is also node-local. It changes the shared
 server-side `GuardrailPolicy.mode` without restarting the process, so existing
 hosted Skippy backends and future local runtime loads observe the new mode.
-Single-owner remote load, ensure, unload, and drain are available through the
-explicitly targeted owner-control commands below. Autonomous mesh-wide
-placement and rebalancing remain future work; owner-control is not a public
-mesh-wide load/unload mechanism.
 
-## Owner-control plane
+## Operator administration
 
-Owner-control is the private operator lane for commands directed at exactly one
-owner-attested node. It does **not** replace the public mesh plane used for
-join, gossip, routing, or inference. Config and inventory mutation are
-exclusive to `mesh-llm-control/2`; the old mesh-plane config stream IDs are
-reserved but no longer carry protobuf request/response handling.
+Install and enable the [Operator plugin](https://github.com/Mesh-LLM/operator-plugin)
+for the dashboard, configuration editor, and remote administration. Its
+management listener is opt-in. Use the Operator CLI for configuration reads,
+revision-checked writes, inventory refresh, model lifecycle, and KV cache.
 
-`scan-refresh` is the first public owned-node command. It asks the explicitly
-targeted remote node to rescan its managed model inventory, republishes the
-model names from that exact scan, and returns the refreshed inventory to the
-requester. The compatible protobuf operation remains named
-`refresh_inventory` on the wire.
+### How Operator reaches the node
 
-### Bootstrap contract
+Operator owns its remote protocol: peers exchange the original owner-control
+Protobuf messages over private QUIC using `mesh-operator/1`. Create Operator
+identities and issue fresh endpoint tokens when migrating. The former
+`mesh-llm-control/1` and `mesh-llm-control/2` listeners and the
+`mesh-llm runtime` remote subcommands have been retired; configure the
+listener in Operator. Mesh data-plane peers retain their existing protocol
+negotiation.
 
-- New control clients need an explicit owner-control endpoint token. The token
-  identifies and cryptographically pins one target; it is not inferred from a
-  peer ID, public gossip, Nostr, routing state, or `/api/status`.
-- Read a target node's local bootstrap policy from
-  `GET /api/runtime/control-bootstrap` or
-  `mesh-llm runtime bootstrap --json` on that node, then transfer the endpoint
-  token to the controlling node out of band.
-- The controlling node must have a valid owner key for the same owner. The
-  target verifies requester ownership against the actual QUIC connection
-  identity before dispatching a command.
-- If no explicit endpoint is supplied, the current client contract returns `ControlEndpointRequired`.
-- If an explicit endpoint is configured and fails, the client stays on owner-control and reports a structured failure. It does **not** silently fall back to mesh-plane config streams.
+Inside the node, Operator does not call an administration HTTP API. It
+declares the `runtime_control.v1` host capability in its manifest and makes
+native plugin RPCs, so the node keeps no always-listening administration
+routes. Mesh still owns the invariants behind those operations: it validates
+an applied configuration, rejects a stale `expected_revision` with a conflict,
+redacts and restores telemetry credentials, diffs plugin command approvals,
+and executes inventory scans, model intents, and disk cache operations. The
+lane is documented in [plugins/host-control.md](plugins/host-control.md).
 
-### Transport and fallback matrix
+Mesh ignores the legacy `[owner_control]` section when loading a node
+configuration. Run `mesh-llm config validate` to see the compatibility warning.
+To check a specific file, run `mesh-llm config validate --config-path ./config.toml`.
+Remove the section and configure the listener in Operator.
 
-| Caller / target | Result |
-|---|---|
-| New client + explicit endpoint | Use `mesh-llm-control/2` only; no silent legacy downgrade |
-| New client + no endpoint | `ControlEndpointRequired` |
-| New client ↔ old node with no endpoint | `ControlEndpointRequired` by default |
-| New client ↔ old owner-control node | Owner-control ALPN negotiation fails; update the target before sending control requests |
-| Old owner-control client ↔ new node | Owner-control ALPN negotiation fails; update the client before sending control requests |
-| Old client + new node | Legacy mesh-plane config stream IDs are reserved but rejected as unsupported/unknown |
-| Old node ↔ new node public mesh join/routing | Public mesh ALPN negotiation, gossip, and routing remain compatible; owner-control is not required for join/routing |
-| Old client + old node | Unchanged old-node behavior outside this release |
-
-### Operator commands
-
-Local owner-control requests also require a separate bearer credential for the
-management API. On first startup after this change the host creates a new
-owner-only `owner-control-token-v2` file beside its owner keystore. The old
-`owner-control-token` is left in place but is no longer accepted: the previous
-loopback token endpoint could expose it to other local accounts. Upgrade the
-local CLI and console together with the host; older clients that fetch a token
-from that endpoint will no longer work.
-
-The local CLI reads the new file automatically. When the host uses a custom
-owner keystore path, set `MESH_LLM_OWNER_CONTROL_TOKEN_FILE` to the token file
-beside that keystore. The console asks for the token explicitly and retains it
-only in the browser tab's memory. Read and transfer the token only through a
-channel accessible to the host owner. The default location is
-`~/.mesh-llm/owner-control-token-v2`.
-
-Plugin command approvals now include the exact argument list. Updated hosts
-reject older approval declarations that omit it; update the controlling client
-before applying plugin command changes.
-
-Inspect the local bootstrap policy:
-
-```bash
-mesh-llm runtime bootstrap --port 3131 --json
-curl -s localhost:3131/api/runtime/control-bootstrap | jq .
-```
-
-Run owner-control requests through the local management API using an explicit endpoint token:
-
-```bash
-mesh-llm runtime get-config --port 3131 --endpoint '<control-endpoint>' --json
-mesh-llm runtime scan-refresh --port 3131 --endpoint '<control-endpoint>'
-mesh-llm runtime scan-refresh --port 3131 --endpoint '<control-endpoint>' --json
-mesh-llm runtime apply-config \
-  --port 3131 \
-  --endpoint '<control-endpoint>' \
-  --expected-revision 7 \
-  --config /absolute/path/to/config.toml \
-  --json
-```
-
-Owner lifecycle commands create session-only intents on the target node. They
-never mutate durable config or TOML — use `apply-config` for persistent changes.
-
-```bash
-mesh-llm runtime load-model --port 3131 --endpoint '<control-endpoint>' --model Qwen3-8B-Q4_K_M
-mesh-llm runtime unload-model --port 3131 --endpoint '<control-endpoint>' --model Qwen3-8B-Q4_K_M
-mesh-llm runtime ensure-model --port 3131 --endpoint '<control-endpoint>' --model Qwen3-8B-Q4_K_M
-mesh-llm runtime drain-model --port 3131 --endpoint '<control-endpoint>' --model Qwen3-8B-Q4_K_M
-```
-
-- `load-model`: one-shot present intent. Returns accepted lifecycle state.
-- `ensure-model`: maintained present intent with bounded retry. Survives
-  transient load failures for the session.
-- `unload-model`: absent intent. The model is unloaded.
-- `drain-model`: draining-then-absent intent. Already-admitted work finishes;
-  new work is rejected. Unloads at zero in-flight or force-cancels at the
-  configured drain deadline.
-
-Legacy hosts that do not implement these commands return typed
-`ControlUnsupported`, not a silent fallback to the public mesh.
-
-Equivalent REST calls:
-
-```bash
-# POST and DELETE here need the token that the node writes when it starts.
-mesh_curl() {
-  printf 'Authorization: Bearer %s' \
-    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
-    curl -sS --noproxy localhost -H @- "$@"
-}
-
-mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>"}' | jq .
-
-mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>"}' | jq .
-
-# Compatibility alias: retains the legacy snapshot-only response shape.
-mesh_curl -X POST localhost:3131/api/runtime/control/refresh-inventory \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>"}' | jq .
-
-mesh_curl -X POST localhost:3131/api/runtime/control/apply-config \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "endpoint":"<control-endpoint>",
-    "expected_revision":7,
-    "config":{"version":1}
-  }' | jq .
-
-mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
-
-mesh_curl -X POST localhost:3131/api/runtime/control/unload-model \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
-
-mesh_curl -X POST localhost:3131/api/runtime/control/ensure-model \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
-
-mesh_curl -X POST localhost:3131/api/runtime/control/drain-model \
-  -H 'Content-Type: application/json' \
-  -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
-```
-
-The local REST facade is loopback-only. The public CLI spelling is
-`runtime scan-refresh`; the old `runtime refresh-inventory` spelling remains a
-hidden compatibility alias and continues to return the legacy config snapshot.
-Neither facade discovers a target implicitly: both require `--endpoint` (or
-the REST `endpoint` field).
-
-### Scan-refresh result
-
-The JSON response contains `target_node_id`, `disposition`, and `inventory`.
-Inventory entries are sorted by `canonical_model_ref` and contain an optional
-`display_name`, `total_size_bytes`, and optional compact model metadata. The
-metadata includes the canonical model key plus GGUF-derived architecture,
-quantization, tokenizer, dimensions, RoPE, special-token, and MoE fields when
-known. `--json` prints this response unchanged; human output summarizes the
-disposition, target, model count, total bytes, and sorted model references.
-
-`disposition` is `executed` when this request performed the scan and
-`coalesced` when it joined an already-running scan. Joined callers receive the
-same successful inventory payload. A new client talking to an older
-owner-control server may receive only the legacy wire snapshot; the command
-still succeeds, but the REST fields `disposition` and `inventory` are `null`
-and human output labels the result `compatibility-limited`. This does not mean
-released nodes support the richer response fields.
-
-Scan failures are returned to all joined callers and preserve the last good
-inventory and model advertisements. Rich inventory results stay on the private
-owner-control response path: they are not copied wholesale into peer state,
-public gossip, runtime status, or `/api/status`. Endpoint tokens and raw command
-results must not be logged or advertised. The node continues to publish only
-its existing availability projection from a successful scan.
-
-### Owner-control limits
-
-- Inbound and outbound protobuf frames are limited to 8 MiB. An oversized
-  generated response becomes `ControlUnavailable` before any oversized body is
-  written.
-- Client connect, stream-open, handshake, and request-write waits are bounded
-  at 8 seconds, 2 seconds, 2 seconds, and 2 seconds respectively.
-- Get/apply unary responses have a 5-second bound; inventory scans have a
-  30-second bound. Watch acceptance has a 5-second bound, after which an
-  accepted watch remains streaming without a unary deadline.
-- The server bounds handshake and request reads at 2 and 5 seconds and admits
-  at most 32 concurrent owner-control stream workers per connection.
-- Request IDs are non-zero. Authentication, requester binding, target binding,
-  request validation, deadline selection, and response-size enforcement occur
-  in the common dispatcher path.
-
-### Failure modes
-
-| Error | Meaning | Typical operator action |
-|---|---|---|
-| `ControlEndpointRequired` / `control_endpoint_required` | No explicit endpoint was supplied | Read `runtime bootstrap`, then retry with the advertised endpoint token |
-| `ControlUnsupported` / `control_unsupported` | Target accepted the connection path but does not speak `mesh-llm-control/2` | Verify the endpoint token targets an owner-control listener |
-| `ControlUnavailable` / `control_unavailable` | Endpoint token, listener, network path, or local owner key loading failed | Verify the endpoint token, listener status, and local owner keystore/passphrase |
-| `Unauthorized` / `unauthorized` | Same-owner handshake failed | Check that both nodes use the same owner identity and that the local key can be unlocked |
-| `RevisionConflict` / `revision_conflict` | Apply request used a stale `expected_revision` | Re-read config, merge, and retry with the current revision |
-| `LegacyJsonUnsupported` / `legacy_json_unsupported` | A legacy mesh-plane frame hit `mesh-llm-control/2` | Fix the caller to use owner-control protobuf frames |
-
-### Transition note
-
-Treat owner-control as the only lane for operator config and inventory clients. Legacy mesh-plane config stream IDs remain reserved for compatibility bookkeeping, but current nodes do not handle config subscribe/push requests on `mesh-llm/1`.
+Mesh checks the owner credential for local model changes, KV cache writes
+and mesh guardrail changes. The CLI reads `owner-control-token-v2` beside
+the owner keystore. For a custom location, set `MESH_LLM_OWNER_CONTROL_TOKEN_FILE`
+to the token file. To unlock **Node configuration** in Operator v0.1.1,
+select that token file in the local console. Keep the keystore private.
 
 ### Mixed-version checks
 
-Use the [owner-control checks](design/TESTING.md#13-mixed-version-owner-control-coexistence)
-to verify routing between releases separately from authenticated control between
-current nodes. Record each binary's version and whether the target supports
-the requested operation. An unavailable owner identity leaves the control
-check unverified.
+Use the [mixed-version checks](design/TESTING.md#operator-and-mixed-version-mesh-peers)
+to verify routing between releases separately from authenticated administration
+with Operator. Record both Mesh versions, the Operator version and which
+operations succeeded.

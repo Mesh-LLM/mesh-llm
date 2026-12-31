@@ -1,9 +1,5 @@
-mod control_plane;
 pub(crate) mod release_attestation;
 
-pub use self::control_plane::{
-    ControlPlaneAuthError, verify_control_plane_peer_ownership, verify_control_plane_target_node,
-};
 pub use self::release_attestation::{
     EmbeddedReleaseAttestation, LoadedEmbeddedReleaseAttestation, ReleaseAttestationClaims,
     ReleaseAttestationError, ReleaseAttestationStatus, ReleaseAttestationSummary,

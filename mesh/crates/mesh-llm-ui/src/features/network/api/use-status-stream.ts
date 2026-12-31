@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { wasOwnerControlPromptCancelled } from '@/features/configuration/api/owner-control-credential'
 import { configKeys, modelKeys, pluginKeys, statusKeys } from '@/lib/query/query-keys'
 import type { PeerInfo, StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
@@ -113,16 +112,14 @@ export function useStatusStream(options?: { enabled?: boolean }) {
         if (needsResync) {
           needsResync = false
           lastModelCatalogKey = null
-          if (!wasOwnerControlPromptCancelled()) {
-            if (queryClient.isFetching({ queryKey: configKeys.all }) > 0) {
-              void queryClient.cancelQueries({ queryKey: configKeys.all }).then(() => {
-                if (active && esRef.current === es && !wasOwnerControlPromptCancelled()) {
-                  return queryClient.invalidateQueries({ queryKey: configKeys.all })
-                }
-              })
-            } else {
-              void queryClient.invalidateQueries({ queryKey: configKeys.all })
-            }
+          if (queryClient.isFetching({ queryKey: configKeys.all }) > 0) {
+            void queryClient.cancelQueries({ queryKey: configKeys.all }).then(() => {
+              if (active && esRef.current === es) {
+                return queryClient.invalidateQueries({ queryKey: configKeys.all })
+              }
+            })
+          } else {
+            void queryClient.invalidateQueries({ queryKey: configKeys.all })
           }
           void queryClient.invalidateQueries({ queryKey: modelKeys.all })
           void queryClient.invalidateQueries({ queryKey: pluginKeys.all })

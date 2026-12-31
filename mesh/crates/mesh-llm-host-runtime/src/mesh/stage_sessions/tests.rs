@@ -80,7 +80,7 @@ impl Peer {
     }
 
     pub(crate) async fn shutdown(self) {
-        self.node.shutdown_control_listener().await;
+        self.node.shutdown_stage_control().await;
         self.node.plugin_manager().await.unwrap().shutdown().await;
         self.node.close_endpoint().await;
     }
@@ -793,7 +793,7 @@ async fn worker_shutdown_waits_for_usage_and_keeps_a_half_closed_report() -> Res
     let allowance = stage.session(ID)?;
     let pending = allowance.reserve(StageWork::Decode(1))?;
     let node = worker.node.clone();
-    let stopping = node.shutdown_control_listener();
+    let stopping = node.shutdown_stage_control();
     tokio::pin!(stopping);
     // Wait for admission to close without relying on scheduling delays.
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -850,7 +850,7 @@ async fn coordinator_shutdown_waits_for_its_terminal_call_and_rejects_more_work(
     .await??;
     let mut draining = buyer.registry.track()?;
     let node = buyer.node.clone();
-    let stopped = tokio::spawn(async move { node.shutdown_control_listener().await });
+    let stopped = tokio::spawn(async move { node.shutdown_stage_control().await });
     tokio::time::timeout(Duration::from_secs(5), draining.changed()).await??;
     drop(draining);
     tokio::task::spawn_blocking(move || {
@@ -885,7 +885,7 @@ async fn session_free_nodes_keep_their_existing_serving_hooks() -> Result<()> {
             .await?
             .is_none()
     );
-    node.shutdown_control_listener().await;
+    node.shutdown_stage_control().await;
     node.close_endpoint().await;
     Ok(())
 }

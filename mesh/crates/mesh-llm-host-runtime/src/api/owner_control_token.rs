@@ -118,6 +118,37 @@ fn write_owner_control_token_new(path: &Path, token: &[u8]) -> std::io::Result<(
     mesh_llm_config::create_private_file_if_absent(path, &contents)
 }
 
+/// Whether this management request carries owner-control authority.
+///
+/// The server checks this once for a [`crate::api::access::RouteAccess::LocalOwner`]
+/// route, and a plugin HTTP binding that declares
+/// `HTTP_BINDING_ACCESS_OWNER` checks the same predicate, so both surfaces
+/// answer to one rule: the caller runs as the host's OS user where the
+/// platform exposes peer credentials, and it presents the host's token.
+/// The host fails closed when no token is configured.
+pub(crate) async fn owner_control_request_is_authorized(
+    stream: &tokio::net::TcpStream,
+    state: &crate::api::MeshApi,
+    raw_request: &[u8],
+) -> bool {
+    if crate::api::peer_identity::peer_runs_as_current_user(stream) == Some(false) {
+        tracing::warn!("owner control: rejected caller running as another OS user");
+        return false;
+    }
+    let presented = match mesh_llm_control_api::access::request_authorization_bearer(raw_request) {
+        Ok(presented) => presented.unwrap_or_default(),
+        Err(_) => return false,
+    };
+    let Some(expected) = state.owner_control_token().await else {
+        return false;
+    };
+    if owner_control_tokens_match(&expected, presented) {
+        return true;
+    }
+    tracing::warn!("owner control: rejected loopback caller without owner-control credential");
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

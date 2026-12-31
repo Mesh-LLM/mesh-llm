@@ -1,12 +1,9 @@
-//! Tunnel maps, stage control, and owner control only come from admitted peers
+//! Tunnel maps and stage control only come from admitted peers
 //! or verified owners. One that would take too much memory is refused the way
 //! its protocol refuses any message it can't read, and the next one still works.
 
 use super::super::*;
-use super::{
-    make_test_endpoint_id, make_test_peer_info, open_owner_control_stream, owner_control_request,
-    read_owner_control_envelope, start_owner_control_test_server, test_owner_keypair,
-};
+use super::{make_test_endpoint_id, make_test_peer_info};
 use crate::inference::skippy::{StageControlRequest, StageControlResponse, StageStatusFilter};
 use crate::proto::node as wire;
 use iroh::endpoint::{RecvStream, SendStream};
@@ -156,37 +153,4 @@ async fn a_stage_reply_that_takes_too_much_memory_is_refused() {
     };
     let answer = ask(&reply.encode_to_vec()).await.unwrap();
     assert!(matches!(answer, StageControlResponse::Status(list) if list.is_empty()));
-}
-
-#[tokio::test]
-async fn an_owner_request_that_takes_too_much_memory_is_refused() -> Result<()> {
-    let owner = test_owner_keypair(0xa1, 0xa2);
-    let config = tempfile::tempdir()?;
-    let (server, ..) = start_owner_control_test_server(&owner, config.path()).await?;
-
-    let bloated = past_the_limit::<wire::OwnerControlPluginCommandApproval>(&[3, 4, 5]);
-    let (_endpoint, mut send, mut recv, _) = open_owner_control_stream(&server, &owner).await?;
-    write_len_prefixed(&mut send, &bloated).await?;
-    let error = read_owner_control_envelope(&mut recv).await?.error.unwrap();
-    assert_eq!(error.code, wire::OwnerControlErrorCode::BadRequest as i32);
-    assert!(error.message.contains(REFUSED), "{}", error.message);
-
-    let (_endpoint, mut send, mut recv, requester) =
-        open_owner_control_stream(&server, &owner).await?;
-    let request = wire::OwnerControlEnvelope {
-        r#gen: NODE_PROTOCOL_GENERATION,
-        request: Some(wire::OwnerControlRequest {
-            get_config: Some(wire::OwnerControlGetConfigRequest {
-                requester_node_id: requester.as_bytes().to_vec(),
-                target_node_id: server.id().as_bytes().to_vec(),
-            }),
-            ..owner_control_request(1)
-        }),
-        ..Default::default()
-    };
-    write_len_prefixed(&mut send, &request.encode_to_vec()).await?;
-    let response = read_owner_control_envelope(&mut recv).await?.response;
-    assert!(response.unwrap().get_config.is_some());
-    server.shutdown_control_listener().await;
-    Ok(())
 }

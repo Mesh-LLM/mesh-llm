@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 
 mod model_assets;
 mod receipt_evidence;
+mod runtime_control;
 
 use crate::{
     PROTOCOL_VERSION,
@@ -712,7 +713,7 @@ mod tests {
         );
     }
 
-    fn context(
+    pub(super) fn context(
         host_capabilities: &[&str],
     ) -> (
         PluginContext<'static>,

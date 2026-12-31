@@ -3,14 +3,9 @@
 
 use super::*;
 use crate::mesh::node::{MembershipNodeConfig, NodeStartupSpec, ScopedNodeIdentity};
-use mesh_client::{
-    ClientBuilder, ControlPlaneBootstrapOptions, ControlPlaneConnection, InviteToken,
-};
 
 /// What iroh's port mapper logs while a node with this `config.toml` binds each
-/// endpoint it can have: its own, a membership's, the owner-control listener's
-/// and a direct-rescue one. It also makes an outgoing owner-control connection,
-/// as the management API does.
+/// endpoint it can have: its own, a membership's and a direct-rescue one.
 async fn port_mapper_log(config: &str) -> Result<String> {
     let dir = tempfile::tempdir()?;
     let config_path = dir.path().join("config.toml");
@@ -32,7 +27,6 @@ async fn port_mapper_log(config: &str) -> Result<String> {
         auths: &auths,
         policy: RelayPolicy::ExplicitlyDisabled,
     };
-    let secret_key = SecretKey::generate();
     let (mut node, _channels) = Node::start_with_spec(NodeStartupSpec {
         role: super::super::NodeRole::Worker,
         relay,
@@ -48,7 +42,7 @@ async fn port_mapper_log(config: &str) -> Result<String> {
         memory_config_state: None,
         local_mesh_requirements: crate::MeshRequirements::unrestricted(),
         identity: Some(ScopedNodeIdentity {
-            key: secret_key.clone(),
+            key: SecretKey::generate(),
             state_dir: dir.path().to_path_buf(),
         }),
         local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
@@ -67,22 +61,6 @@ async fn port_mapper_log(config: &str) -> Result<String> {
         })
         .await?;
 
-    // A node with a scoped identity starts no owner-control listener itself.
-    node.full_model_only = false;
-    *node.owner_summary.lock().await = verified_owner_summary("owner-a");
-    node.maybe_start_control_listener(secret_key, None, None)
-        .await?;
-    let control_endpoint = node
-        .control_endpoint()
-        .await
-        .expect("start an owner-control listener");
-    let client = ClientBuilder::new(owner, InviteToken("local-control".to_string())).build()?;
-    let ControlPlaneConnection::OwnerControl(control_client) = client
-        .connect_control_plane(
-            ControlPlaneBootstrapOptions::new().with_control_endpoint(control_endpoint),
-        )
-        .await?;
-
     let rescue = node
         .bind_direct_rescue_endpoint(make_test_endpoint_id(0x73))
         .await
@@ -92,9 +70,7 @@ async fn port_mapper_log(config: &str) -> Result<String> {
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let logged = std::fs::read_to_string(log.path())?;
 
-    control_client.close().await;
     rescue.close().await;
-    node.shutdown_control_listener().await;
     membership.close_endpoint().await;
     node.close_endpoint().await;
     Ok(logged)
@@ -118,9 +94,8 @@ async fn no_endpoint_asks_the_router_for_a_port_when_port_mapping_is_off() -> Re
     let by_default = port_mapper_log("").await?;
     assert_eq!(
         by_default.matches("portmap starting").count(),
-        4,
-        "each endpoint except the outgoing owner-control one should start a port mapper by \
-         default:\n{by_default}"
+        3,
+        "the node, membership and direct-rescue endpoints should each start a port mapper:\n{by_default}"
     );
     assert_eq!(
         port_mapper_log("[network]\nport_mapping = false\n").await?,

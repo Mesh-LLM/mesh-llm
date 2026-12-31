@@ -307,6 +307,7 @@ const auditEntrySchema = v.object({
       v.literal('model'),
       v.literal('runtime_instance'),
       v.literal('cli_command'),
+      v.literal('plugin'),
       v.literal('mesh_peer')
     ])
   ),

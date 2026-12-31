@@ -396,10 +396,6 @@ impl Node {
             plugin_keys: crate::mesh::plugin_keys::PluginKeys::default(),
             model_requirements: Default::default(),
             unmatched_model_requirements: Default::default(),
-            control_listener: Arc::new(Mutex::new(None)),
-            owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
-            #[cfg(test)]
-            test_apply_config_deadline: Arc::default(),
             #[cfg(test)]
             test_admission_deadline: None,
             native_model_lifecycle: self.native_model_lifecycle.clone(),

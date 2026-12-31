@@ -4,9 +4,7 @@
 // `Endpoint dropped without calling `Endpoint::close`. Aborting ungracefully.`
 // at ERROR unless the endpoint was closed first, and it then aborts the socket
 // instead of flushing the queued connection-close frames — so peers time the
-// connections out rather than seeing this node depart. A node owns two
-// endpoints (the mesh endpoint and, for a verified owner, the control
-// listener), and shutdown has to close both.
+// connections out rather than seeing this node depart.
 //
 // The observable invariant these tests pin is iroh's own `is_closed()` flag,
 // because that is precisely the condition `EndpointInner::drop` checks before
@@ -64,36 +62,6 @@ async fn accept_loop_exits_once_the_endpoint_is_closed() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn shutdown_control_listener_closes_the_control_endpoint() -> anyhow::Result<()> {
-    let (node, secret_key) = Node::new_for_tests_with_secret(super::NodeRole::Worker).await?;
-    *node.owner_summary.lock().await = verified_owner_summary("owner-a");
-    node.maybe_start_control_listener(secret_key, None, None)
-        .await?;
-
-    let control_endpoint = node
-        .control_listener
-        .lock()
-        .await
-        .as_ref()
-        .map(|listener| listener.endpoint.clone())
-        .expect("a verified owner should start a control listener");
-    assert!(!control_endpoint.is_closed());
-
-    node.shutdown_control_listener().await;
-
-    assert!(
-        control_endpoint.is_closed(),
-        "the owner-control endpoint is a second iroh endpoint and needs the same graceful close"
-    );
-    Ok(())
-}
-
-/// A node says it leaves first, then stops its models, and each model that
-/// stops is announced. Peers used to list the node again on that announcement,
-/// as a standby worker, until its heartbeat gave up on it minutes later. They
-/// also do on a heartbeat that was already under way, and on the answer to their
-/// own gossip.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_node_that_left_is_not_listed_again() -> anyhow::Result<()> {
     let leaving = make_test_node(super::NodeRole::Worker).await?;
