@@ -3,10 +3,14 @@
 
 use super::*;
 use crate::mesh::node::{MembershipNodeConfig, NodeStartupSpec, ScopedNodeIdentity};
+use mesh_client::{
+    ClientBuilder, ControlPlaneBootstrapOptions, ControlPlaneConnection, InviteToken,
+};
 
 /// What iroh's port mapper logs while a node with this `config.toml` binds each
 /// endpoint it can have: its own, a membership's, the owner-control listener's
-/// and a direct-rescue one.
+/// and a direct-rescue one. It also makes an outgoing owner-control connection,
+/// as the management API does.
 async fn port_mapper_log(config: &str) -> Result<String> {
     let dir = tempfile::tempdir()?;
     let config_path = dir.path().join("config.toml");
@@ -68,7 +72,16 @@ async fn port_mapper_log(config: &str) -> Result<String> {
     *node.owner_summary.lock().await = verified_owner_summary("owner-a");
     node.maybe_start_control_listener(secret_key, None, None)
         .await?;
-    assert!(node.control_endpoint().await.is_some());
+    let control_endpoint = node
+        .control_endpoint()
+        .await
+        .expect("start an owner-control listener");
+    let client = ClientBuilder::new(owner, InviteToken("local-control".to_string())).build()?;
+    let ControlPlaneConnection::OwnerControl(control_client) = client
+        .connect_control_plane(
+            ControlPlaneBootstrapOptions::new().with_control_endpoint(control_endpoint),
+        )
+        .await?;
 
     let rescue = node
         .bind_direct_rescue_endpoint(make_test_endpoint_id(0x73))
@@ -79,6 +92,7 @@ async fn port_mapper_log(config: &str) -> Result<String> {
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let logged = std::fs::read_to_string(log.path())?;
 
+    control_client.close().await;
     rescue.close().await;
     node.shutdown_control_listener().await;
     membership.close_endpoint().await;
@@ -105,7 +119,8 @@ async fn no_endpoint_asks_the_router_for_a_port_when_port_mapping_is_off() -> Re
     assert_eq!(
         by_default.matches("portmap starting").count(),
         4,
-        "each endpoint should start a port mapper by default:\n{by_default}"
+        "each endpoint except the outgoing owner-control one should start a port mapper by \
+         default:\n{by_default}"
     );
     assert_eq!(
         port_mapper_log("[network]\nport_mapping = false\n").await?,
