@@ -4,6 +4,8 @@ use iroh::SecretKey;
 use mesh_llm_types::mesh::AdvertisedMemory;
 use std::collections::HashMap;
 
+mod peer_capacity;
+
 pub(crate) fn test_endpoint_id(seed: u8) -> EndpointId {
     EndpointId::from(SecretKey::from_bytes(&[seed; 32]).public())
 }

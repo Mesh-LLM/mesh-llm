@@ -196,17 +196,6 @@ pub fn apply_transitive_ann(
     if ann.hostname.is_some() {
         existing.hostname = ann.hostname.clone();
     }
-    // A bridge cannot replace a directly admitted peer's measurement or
-    // resurrect one that the peer has since withdrawn.
-    if !existing.is_admitted() && ann.gpu_mem_bandwidth_gbps.is_some() {
-        existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
-    }
-    if ann.gpu_compute_tflops_fp32.is_some() {
-        existing.gpu_compute_tflops_fp32 = ann.gpu_compute_tflops_fp32.clone();
-    }
-    if ann.gpu_compute_tflops_fp16.is_some() {
-        existing.gpu_compute_tflops_fp16 = ann.gpu_compute_tflops_fp16.clone();
-    }
     existing.models = ann.models.clone();
     existing.available_models.clear();
     // A peer's requested models and model interests are for its direct
@@ -359,6 +348,18 @@ pub fn peer_hardware_changed(old_peer: &PeerInfo, updated_peer: &PeerInfo) -> bo
         || old_peer.gpu_compute_tflops_fp16 != updated_peer.gpu_compute_tflops_fp16
 }
 
+// Measurements are indexed by device order. A missing field must not inherit
+// values from a different snapshot, even if the total VRAM is unchanged.
+fn replace_gpu_inventory(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
+    existing.gpu_name = ann.gpu_name.clone();
+    existing.is_soc = ann.is_soc;
+    existing.gpu_vram = ann.gpu_vram.clone();
+    existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
+    existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
+    existing.gpu_compute_tflops_fp32 = ann.gpu_compute_tflops_fp32.clone();
+    existing.gpu_compute_tflops_fp16 = ann.gpu_compute_tflops_fp16.clone();
+}
+
 fn merge_relayed_capacity(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
     // The pin, budget and inventory describe a single device selection.
     // A stale direct peer can receive relayed updates while still admitted.
@@ -371,17 +372,10 @@ fn merge_relayed_capacity(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
     }
     let changed = existing.vram_bytes != ann.vram_bytes;
     existing.vram_bytes = ann.vram_bytes;
-    if ann.gpu_name.is_some() {
-        existing.gpu_name = ann.gpu_name.clone();
-    }
-    if ann.is_soc.is_some() {
-        existing.is_soc = ann.is_soc;
-    }
-    if ann.gpu_vram.is_some() {
-        existing.gpu_vram = ann.gpu_vram.clone();
-    }
-    if ann.gpu_reserved_bytes.is_some() {
-        existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
+    // A relay can lower the aggregate budget, but only the worker can
+    // replace its directly reported inventory or restore a withdrawn rate.
+    if !existing.is_admitted() {
+        replace_gpu_inventory(existing, ann);
     }
     match ann.memory {
         Some(mut memory) => {
@@ -466,15 +460,9 @@ pub fn update_existing_direct_peer(
     if ann.version.is_some() {
         existing.version = ann.version.clone();
     }
-    existing.gpu_name = ann.gpu_name.clone();
     existing.hostname = ann.hostname.clone();
-    existing.is_soc = ann.is_soc;
-    existing.gpu_vram = ann.gpu_vram.clone();
-    existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
+    replace_gpu_inventory(existing, ann);
     existing.memory = ann.memory;
-    existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
-    existing.gpu_compute_tflops_fp32 = ann.gpu_compute_tflops_fp32.clone();
-    existing.gpu_compute_tflops_fp16 = ann.gpu_compute_tflops_fp16.clone();
     if ann.experts_summary.is_some() {
         existing.experts_summary = ann.experts_summary.clone();
     }
