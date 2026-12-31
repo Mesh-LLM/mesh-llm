@@ -160,7 +160,7 @@ you want the full cleanup plan or exact removed paths.
 
 ### `doctor`
 
-Use this only when troubleshooting a failed install or runtime problem. It gathers local status, runtime diagnostics, and logs.
+Use this only when troubleshooting a failed install or runtime problem. It reports local status and runtime diagnostics, not logs.
 
 Usage:
 
@@ -308,11 +308,13 @@ Switches:
 
 ### `models cleanup`
 
-Run this when you want to remove stale managed model-cache entries that are no
-longer usable or referenced.
+Run this when you want to delete downloaded models that mesh-llm manages. The
+default is a preview; `--yes` deletes the files.
 
-Use `mesh-llm models cleanup --help` for the current safety and confirmation
-switches before deleting anything.
+Add `--unused-since 30d` to keep the models whose last recorded load or download is
+less than 30 days old. Answering requests doesn't count, so it also matches a model that
+a node loaded earlier and still serves. Without it, `--yes` deletes every managed
+model.
 
 ### `models prune`
 
@@ -430,7 +432,7 @@ API smoke requests, not only successful HTTP status codes.
 Usage:
 
 ```bash
-mesh-llm models certify hf://meshllm/Qwen3-8B-Q4_K_M-layers --package-only --report-out cert.json
+mesh-llm models certify hf://meshllm/gemma-4-E4B-it-Q4_K_M-layers --package-only --report-out cert.json
 mesh-llm models certify unsloth/Qwen3-8B-GGUF:Q4_K_M --api-base http://127.0.0.1:9337 --json
 ```
 
@@ -490,7 +492,7 @@ Use this to update mesh-llm and exit.
 
 Switches:
 - `--version <VERSION>`: install a specific release tag or version, for example `v0.60.0`.
-- `--flavor <FLAVOR>`: install or switch to a specific release bundle flavor (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`).
+- `--flavor <FLAVOR>`: pick the release bundle to download (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`). It does not add a GPU backend; use `mesh-llm runtime install` for that.
 - `--detect-flavor`: re-detect the best host backend flavor before selecting the release bundle. Cannot be combined with `--flavor`.
 - `--plugin-set <NAME>`: after the upgrade, explicitly install this catalog
   plugin set (see [plugin sets](plugins/README.md#plugin-sets)). Conflicts

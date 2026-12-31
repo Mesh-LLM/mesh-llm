@@ -21,11 +21,11 @@ worker-capable. See [Runtime Lifecycle](/docs/configuration/runtime-lifecycle/).
 
 ## Can I keep using Ollama, vLLM or LM Studio?
 
-Yes. Use the `openai-endpoint` plugin: start your existing server, install a
-host-compatible adapter, set its URL in one `[[plugin]]` entry, then run
+Yes. Use the `openai-endpoint` plugin: start your existing server, install the
+adapter, set its URL in one `[[plugin]]` entry, then run
 `mesh-llm serve`. No second model download and no separate `share` command.
 The [provider quick start](/docs/plugins/external-model-endpoints/) has the exact
-Ollama, vLLM and LM Studio recipes, including the 0.1.2/0.76.0 compatibility warning.
+Ollama, vLLM and LM Studio recipes.
 
 ## Does the plugin launch my model server or split its weights?
 

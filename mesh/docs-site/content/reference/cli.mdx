@@ -392,15 +392,17 @@ Switches:
 
 ### `models cleanup`
 
-Preview or remove stale managed model-cache entries:
+Preview or delete downloaded models that mesh-llm manages:
 
 ```bash
 mesh-llm models cleanup
 mesh-llm models cleanup --unused-since 30d --yes
 ```
 
-Use `--json` for machine-readable output. The default is a preview; `--yes`
-applies the removal.
+`--unused-since 30d` keeps the models whose last recorded load or download is less
+than 30 days old. Answering requests doesn't count, so it also matches a model that a node
+loaded earlier and still serves. Without it, `--yes` deletes every managed model. The default is a
+preview; `--yes` applies the removal. Use `--json` for machine-readable output.
 
 ### `models prune`
 

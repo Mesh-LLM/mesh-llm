@@ -9,6 +9,14 @@ The shell examples use `curl` and `jq` with the default console port
 (`3131`) and inference port (`9337`). Substitute your ports if you changed
 `--console` or `--port`.
 
+In Windows PowerShell, `curl` is an alias of another command and `jq` isn't
+installed. Use `Invoke-RestMethod` with the same address.
+
+```powershell
+(Invoke-RestMethod http://localhost:9337/v1/models).data.id
+Invoke-RestMethod http://localhost:3131/api/status | ConvertTo-Json -Depth 8
+```
+
 ## Report a problem
 
 Check which native runtime Mesh can use on this machine.
@@ -182,6 +190,6 @@ For Ollama, vLLM, LM Studio and other OpenAI-compatible servers, follow the
 Check upstream `/v1/models` before Mesh's model list, then send a completion.
 A healthy adapter does not prove the upstream can generate.
 
-`uses protocol 2, host uses 3` is a host/adapter compatibility error: published
-`openai-endpoint` 0.1.2 cannot start on Mesh 0.76.0. Reinstalling the same release
-will not repair it; use a compatible adapter build.
+`uses protocol 2, host uses 3` means the installed `openai-endpoint` adapter is
+older than Mesh. Install the
+[current adapter](/docs/plugins/external-model-endpoints/#2-install-the-compatible-adapter).

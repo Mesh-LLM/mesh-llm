@@ -19,7 +19,7 @@ Explicit `--model` and `--gguf` arguments stay eager in `on_demand`.
 
 ```toml
 [[models]]
-model         = "meta-llama/Llama-3.1-8B-Instruct-GGUF"
+model         = "unsloth/Llama-3.1-8B-Instruct-GGUF:Q4_K_M"
 
 [models.model_fit]
 ctx_size      = 8192
@@ -36,7 +36,7 @@ The `model` field accepts a catalog id, Hugging Face reference, URL, or local mo
 
 ```toml
 [[models]]
-model = "codellama/CodeLlama-7b-Instruct-GGUF"
+model = "unsloth/Qwen2.5-Coder-7B-Instruct-GGUF:Q4_K_M"
 
 [models.hardware]
 gpu_layers = "auto"

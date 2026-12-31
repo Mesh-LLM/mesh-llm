@@ -11,18 +11,38 @@ Update Mesh with one command:
 mesh-llm update
 ```
 
-Restart the local node after updating:
+A node that is already running keeps the old version until you restart it. If
+setup installed the background service, restart the service.
+
+Windows:
+
+```powershell
+schtasks /End /TN mesh-llm
+schtasks /Run /TN mesh-llm
+```
+
+Linux:
+
+```sh
+systemctl --user restart mesh-llm.service
+```
+
+macOS:
+
+```sh
+launchctl kickstart -k gui/$(id -u)/com.mesh-llm.mesh-llm
+```
+
+If you started the node yourself in a terminal, stop it, then run the command
+you started it with. For example, for a mesh using named discovery:
 
 ```sh
 mesh-llm stop
-mesh-llm serve --auto
-```
-
-For a mesh using named discovery, restart with the same discovery name and model you used before:
-
-```sh
 mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
 ```
+
+`mesh-llm serve --auto` joins the public mesh, so use it only if that is how your
+node ran before.
 
 ## Release checks
 
@@ -39,28 +59,28 @@ A mesh-llm installed by a package manager is updated there, not with `mesh-llm u
 
 ## Switch flavors
 
-Use `--flavor` when you want to switch the installed release bundle:
+To add another GPU backend to the version you have, install its runtime:
 
 ```sh
-mesh-llm update --flavor cuda
-mesh-llm update --flavor rocm
-mesh-llm update --flavor vulkan
-mesh-llm update --flavor cpu
+mesh-llm runtime install cuda
+mesh-llm runtime install rocm
+mesh-llm runtime install vulkan
 ```
 
-Apple Silicon:
+Then restart the node. Mesh loads the runtime that suits the machine best. To
+force one, name it in `~/.mesh-llm/config.toml`:
 
-```sh
-mesh-llm update --flavor metal
+```toml
+[runtime.native_runtime]
+selection = "vulkan"
 ```
 
-To re-detect the best flavor for the current machine:
-
-```sh
-mesh-llm update --detect-flavor
-```
-
-`--detect-flavor` cannot be combined with `--flavor`.
+`mesh-llm update --flavor <FLAVOR>` does not add a backend. It only picks the
+release bundle to download, does nothing when you already have the latest
+release, and since v0.81.0 every bundle for a platform holds the same program.
+It matters when you install v0.80.0 or earlier with `--version`.
+`mesh-llm update --detect-flavor` re-detects the bundle for the current machine,
+and cannot be combined with `--flavor`.
 
 ## Install a specific version
 

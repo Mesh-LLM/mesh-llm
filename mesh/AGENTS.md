@@ -337,8 +337,6 @@ need the TUI suppressed.
 - `--headless` — disables the **embedded web UI**, not the TUI. The TUI still
   draws. Only use `--headless` when you are intentionally avoiding the
   management web console — it is **not** the way to get a quiet background run.
-- `--no-console` — fully disables the management console (HTTP API on the
-  console port).
 - `nohup … &` with a foreground binary that draws a TUI will appear to run but
   often exits or behaves oddly when the TUI cannot attach to a terminal. Prefer
   letting the developer launch the binary in their own terminal and observing

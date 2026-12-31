@@ -31,26 +31,28 @@ it fetches the GGUF on first use. Do NOT pre-download with `hf` CLI tools.
 irm https://meshllm.cloud/install.ps1 | iex
 ```
 
-Force a flavor non-interactively:
+Add another GPU runtime after the install:
 
 ```powershell
-$env:MESH_LLM_INSTALL_FLAVOR = "vulkan"
-irm https://meshllm.cloud/install.ps1 | iex
+mesh-llm runtime install vulkan
 ```
+
+To force it, set `selection = "vulkan"` under `[runtime.native_runtime]` in
+`config.toml`.
 
 Facts:
 
-- Flavors: `cuda-blackwell`, `cuda`, `rocm`, `vulkan`, `cpu`. **No Metal on
-  Windows.** The installer probes `nvidia-smi` (incl. compute capability for
-  Blackwell), ROCm tooling, and `vulkaninfo`, then recommends; when
-  input/output is redirected (scripted/SSH) it takes the recommendation
-  without prompting.
+- Flavors: `cuda`, `rocm`, `vulkan`, `cpu`. **No Metal on Windows.** The
+  release archive holds the CPU runtime. `mesh-llm setup` downloads the
+  recommended GPU runtime; the installer runs it, but only prints the command
+  when input/output is redirected (scripted/SSH). `-Flavor` and
+  `MESH_LLM_INSTALL_FLAVOR` are ignored with a warning.
 - Installs to `%LOCALAPPDATA%\mesh-llm\bin` (override:
   `-InstallDir` / `MESH_LLM_INSTALL_DIR`) and prepends it to the **user**
   `Path` unless `-NoPathUpdate`. Open a new shell, or use the full path, after
   install.
-- CUDA bundles ship their CUDA DLLs alongside `mesh-llm.exe` — no system CUDA
-  toolkit install is required to run.
+- CUDA runtimes ship the CUDA DLLs they need — no system CUDA toolkit install
+  is required to run.
 - Other knobs: `-PreRelease` / `MESH_LLM_INSTALL_PRERELEASE=1`,
   `MESH_LLM_REQUIRE_CHECKSUM=1` (makes a missing `.sha256` sidecar fatal;
   default is warn-and-continue).
@@ -65,7 +67,7 @@ Facts:
   `iex` also breaks `[ValidateSet]` params (param init to `""` fails
   validation before the script body runs). When `irm | iex` misbehaves,
   fall back to downloading the script and running it as a file:
-  `irm <url> -OutFile install.ps1; .\install.ps1 -Flavor vulkan`.
+  `irm <url> -OutFile install.ps1; .\install.ps1`.
 
 ## Build from source (dev)
 
@@ -77,9 +79,8 @@ just build backend=vulkan  # override backend
 ```
 
 Output: `target\release\mesh-llm.exe` (for `just release-build`) or
-`target\debug\` for `just build`. Windows release archives use the dedicated
-`release-build-*-windows` / `release-bundle-*-windows` recipes. On native
-Windows, `just check-release` skips the Bash-only parity checks.
+`target\debug\` for `just build`. Release archives use
+`just release-bundle <version>`.
 
 ## Launch
 
@@ -91,11 +92,12 @@ mesh-llm serve --model unsloth/Qwen3.6-27B-GGUF:UD-Q4_K_XL --auto
   `serve --model` creates a private mesh and prints an invite token
   (see `mesh-join`). API on `:9337`, console on `:3131`.
 - Pin a specific GPU with `--device` (e.g. `--device Vulkan1`,
-  `--device cuda:0`); list devices with `mesh-llm gpus`.
-- There is **no service install on Windows** (no launchd/systemd equivalent
-  in `install.ps1`). Run it in a terminal, or wrap it yourself (Task
-  Scheduler / NSSM) — startup models go in `%USERPROFILE%\.mesh-llm\config.toml`
-  and bare `mesh-llm serve` reads them.
+  `--device CUDA0`); list devices with `mesh-llm gpus`.
+- For a background node, `mesh-llm setup --service` installs a scheduled task
+  named `mesh-llm` that starts at logon. Restart it with
+  `schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm`. Startup
+  models go in `%USERPROFILE%\.mesh-llm\config.toml`; the task and bare
+  `mesh-llm serve` read them.
 
 ### Repo helper scripts (dev checkouts)
 
@@ -139,7 +141,7 @@ poll `/v1/models` before concluding failure.
 | `irm \| iex` dies before any output | Old script / `[ValidateSet]`-style param bug | Update; or download script to a file and run it |
 | "could not download checksum sidecar" hard failure | Old installer + release without `.sha256` | Update installer; missing sidecar should warn-and-continue |
 | `mesh-llm` not found after install | New `Path` not in current shell | Open a new terminal or use `%LOCALAPPDATA%\mesh-llm\bin\mesh-llm.exe` |
-| CUDA flavor won't start on new GPUs | Blackwell (SM 100/120) is only in the CUDA 13 runtime | Use the `-cuda-13.zip` bundle / `cuda13` runtime, with a driver that supports CUDA 13 |
-| GPU not used | Wrong flavor or device | `mesh-llm gpus`; reinstall correct flavor; `--device <id>` |
+| CUDA runtime won't start on new GPUs | SM 100/103 is only in the CUDA 13 runtime, which needs a driver that supports CUDA 13. RTX 50 (SM 120) is in both the CUDA 12 and CUDA 13 runtimes | Update the NVIDIA driver, then `mesh-llm runtime install cuda` |
+| GPU not used | Wrong flavor or device | `mesh-llm gpus`; `mesh-llm runtime install <flavor>`; `--device <id>` |
 | curl JSON errors in PowerShell | `curl` is an IWR alias | Use `curl.exe`, or `Invoke-RestMethod` |
 | Empty `/v1/models` | Model still downloading/loading | Wait; check `skippy-native.log` |

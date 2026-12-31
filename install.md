@@ -44,8 +44,8 @@ Treat the installed CLI as the authority for its version. Run relevant
 the concepts, but do not assume that a newer document describes an older
 installed binary:
 
-- [Mesh workflows](https://meshllm.cloud/MESHES.md)
-- [Skippy split serving](https://meshllm.cloud/SKIPPY_SPLITS.md)
+- [Mesh workflows](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md)
+- [Skippy split serving](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md)
 - [Agent harnesses](https://meshllm.cloud/docs/integrations/agents/)
 - [Configuration](https://meshllm.cloud/docs/configuration/config-reference/)
 
@@ -56,7 +56,7 @@ credential or a strong identity/admission policy. Unpublished is not the same
 as access-controlled; the publication status `private` only means unpublished.
 For an untrusted network or controlled membership,
 stop and discuss the owner identity and trust-policy options in
-<https://meshllm.cloud/MESHES.md> before enrolling nodes.
+<https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md> before enrolling nodes.
 
 ### 1. Ask what the user is building
 
@@ -232,8 +232,8 @@ mesh-llm setup --yes --no-service
 ```
 
 Do not install a service yet unless the user asks. A service runs
-`mesh-llm serve`, which requires startup models in config; proving a foreground
-topology first produces much clearer diagnostics.
+`mesh-llm serve`, which serves no local model until config lists one or one is
+loaded; proving a foreground topology first produces much clearer diagnostics.
 
 ### 3. Survey this machine before choosing models
 
@@ -320,11 +320,11 @@ it fits before starting a large download.
 
 ### 4. Choose the launch path and start the private mesh
 
-Bare `mesh-llm serve` is not an empty mesh creator in current releases: it
-needs at least one configured or explicit startup model. If all machine
-inventories are known, choose the final independent/replica/split topology now
-and start this machine with its final model. Do not load a disposable starter
-first merely to obtain an invite.
+Bare `mesh-llm serve` is valid without a model: it starts an idle node that can
+load one later. This guide still starts with a model, so that the first launch
+proves inference. If all machine inventories are known, choose the final
+independent/replica/split topology now and start this machine with its final
+model. Do not load a disposable starter first merely to obtain an invite.
 
 If inventories are not available, use the chosen starter as a temporary
 bootstrap. Start either model in a supervised foreground terminal and use JSON
@@ -585,7 +585,7 @@ it serves, either use approved SSH or give the user a new exact foreground
 command that restarts it with `serve --join ... --model ...`. Do not imply that
 the coordinator can install or launch arbitrary models remotely.
 
-For a split, read <https://meshllm.cloud/SKIPPY_SPLITS.md>. A layer-package model
+For a split, read <https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md>. A layer-package model
 too large for any single node auto-splits once a second eligible node joins;
 `--split` only forces a split of a model that would otherwise fit. Every node
 must request the same package ref. Before downloading, clear three preflight

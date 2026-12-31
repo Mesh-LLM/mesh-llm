@@ -1035,7 +1035,7 @@ Required evidence:
   cache remains empty.
 - A product with an incompatible MeshLLM version or Skippy ABI is rejected
   before loading.
-- `client --auto --log-format json --no-console` starts without a native
+- `client --auto --log-format json` starts without a native
   runtime or GPU driver, emits a real ready event, and the noninteractive
   service probe stops cleanly on SIGTERM (Unix) or CTRL_BREAK_EVENT (Windows).
 
