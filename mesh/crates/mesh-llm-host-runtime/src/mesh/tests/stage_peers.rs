@@ -22,12 +22,20 @@ impl Drop for MuteStagePeer {
 }
 
 async fn loopback_endpoint(keep_alive: std::time::Duration) -> Result<Endpoint> {
+    loopback_endpoint_timing_out(keep_alive, std::time::Duration::from_secs(30)).await
+}
+
+async fn loopback_endpoint_timing_out(
+    keep_alive: std::time::Duration,
+    idle_timeout: std::time::Duration,
+) -> Result<Endpoint> {
     Ok(Endpoint::builder(iroh::endpoint::presets::Minimal)
         .alpns(vec![ALPN_V1.to_vec()])
         .relay_mode(iroh::endpoint::RelayMode::Disabled)
         .transport_config(
             iroh::endpoint::QuicTransportConfig::builder()
                 .keep_alive_interval(keep_alive)
+                .max_idle_timeout(Some(idle_timeout.try_into()?))
                 .build(),
         )
         .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))?
@@ -106,6 +114,78 @@ async fn a_busy_stage_peer_stays_while_a_dead_one_leaves_the_mesh() -> Result<()
     let still_there = node.peers().await.iter().any(|peer| peer.id == busy.id);
     watch.abort();
     assert!(still_there, "a busy stage peer must stay in the mesh");
+    Ok(())
+}
+
+/// The same while a request that could go to another peer waits for its answer.
+#[tokio::test]
+async fn a_request_waits_for_a_busy_peer_and_not_for_a_dead_one() -> Result<()> {
+    use crate::mesh::heartbeat::{AnsweringPeer, PeerAnswer};
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    let endpoint = loopback_endpoint(Duration::from_millis(100)).await?;
+    let secret = endpoint.secret_key().clone();
+    let node = Node::new_test_node_from_endpoint(crate::mesh::NodeRole::Worker, endpoint, secret);
+    let busy = connect_mute_stage_peer(&node, 1).await?;
+    let mut dead = connect_mute_stage_peer(&node, 2).await?;
+    dead.kill();
+
+    // 20 silent checks, so 2 s, end a request on a direct path.
+    let ask = async |id: EndpointId| {
+        let conn = node.state.lock().await.connections[&id].clone();
+        let (mut send, mut recv) = conn.open_bi().await?;
+        send.write_all(b"request").await?;
+        let mut peer = AnsweringPeer::checked_every(conn, Duration::from_millis(100));
+        let mut answer = PeerAnswer::new(&mut recv, Some(&mut peer));
+        let read = tokio::time::timeout(Duration::from_secs(5), answer.read_u8()).await;
+        peer.remove_if_lost(&node).await;
+        Ok::<_, anyhow::Error>(read)
+    };
+    let (busy_answer, dead_answer) = tokio::join!(ask(busy.id), ask(dead.id));
+
+    assert!(
+        busy_answer?.is_err(),
+        "a request must keep waiting for a busy peer"
+    );
+    let ended = dead_answer?.expect("a request to a dead peer must end");
+    assert_eq!(
+        ended.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionAborted
+    );
+    let left: Vec<_> = node.peers().await.iter().map(|peer| peer.id).collect();
+    assert_eq!(left, [busy.id], "only the dead peer must leave the mesh");
+    Ok(())
+}
+
+/// A peer that was silent long before the request: its connection times out
+/// first. The request moves on, and the redial decides whether the peer stays.
+#[tokio::test]
+async fn a_request_leaves_a_peer_whose_connection_times_out_first() -> Result<()> {
+    use crate::mesh::heartbeat::{AnsweringPeer, PeerAnswer};
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    let endpoint =
+        loopback_endpoint_timing_out(Duration::from_millis(100), Duration::from_secs(1)).await?;
+    let secret = endpoint.secret_key().clone();
+    let node = Node::new_test_node_from_endpoint(crate::mesh::NodeRole::Worker, endpoint, secret);
+    let mut dead = connect_mute_stage_peer(&node, 1).await?;
+    let conn = node.state.lock().await.connections[&dead.id].clone();
+    let (mut send, mut recv) = conn.open_bi().await?;
+    dead.kill();
+    send.write_all(b"request").await?;
+
+    let mut peer = AnsweringPeer::new(conn);
+    assert!(!peer.went_silent(), "the connection still looks open");
+    let mut answer = PeerAnswer::new(&mut recv, Some(&mut peer));
+    tokio::time::timeout(Duration::from_secs(5), answer.read_u8())
+        .await
+        .expect("the connection must time out before the silence checks end")
+        .unwrap_err();
+    assert!(peer.went_silent());
+    peer.remove_if_lost(&node).await;
+    assert_eq!(node.peers().await.len(), 1, "the redial decides, not the request");
     Ok(())
 }
 

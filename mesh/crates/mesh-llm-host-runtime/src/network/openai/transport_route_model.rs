@@ -544,18 +544,9 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         clear_peer_served_model(peer_served_model_sink);
         reservation.transfer_to(&target);
         let attempt_started = Instant::now();
-        let mut retry_policy = ResponseRetryPolicy::next_target_available(
-            idx + 1 < total_targets || automatic_retry.is_some(),
-        )
-        .with_caller_completion_cap(forwarding_request.completion_tokens);
-        // An answer the last host produced is terminal even for an automatic
-        // directive: the model spill covers uncommitted exhaustion (busy,
-        // unavailable, 402, context overflow), not a delivered response the
-        // quality probe dislikes. A `finish_reason: length` reply is the
-        // client's own `max_tokens` at work and recurs on every model, so
-        // rejecting it here turned a served answer into "all eligible
-        // automatic models exhausted" (CI smoke, max_tokens 4, 2026-11-08).
-        retry_policy.response_quality = idx + 1 < total_targets;
+        let retry_policy =
+            ResponseRetryPolicy::for_host(idx, total_targets, automatic_retry.is_some())
+                .with_caller_completion_cap(forwarding_request.completion_tokens);
         let receipt_audit_attempt_id =
             match super::super::exchange_admission::admit_selected_candidate(
                 &node,

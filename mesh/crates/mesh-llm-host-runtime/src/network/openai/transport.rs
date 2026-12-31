@@ -1865,7 +1865,12 @@ async fn route_remote_transport_attempt(
     };
     let route_observer = logging.route_observer;
     let lifecycle_attempt = route_observer.start_proxy_attempt();
-    let result = route_remote_attempt(node, tcp_stream, host_id, prefetched, logging).await;
+    // Boxed: inlined into every routing future above it, this one overflowed the
+    // 2 MiB test threads on Windows.
+    let result = Box::pin(route_remote_attempt(
+        node, tcp_stream, host_id, prefetched, logging,
+    ))
+    .await;
     finish_route_attempt(
         route_observer,
         lifecycle_attempt,
