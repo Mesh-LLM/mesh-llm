@@ -443,6 +443,15 @@ async fn route_with_resume(
     affinity: &AffinityRouter,
     ports: &[u16],
 ) -> (RouteDispatchOutcome, String) {
+    route_request_with_resume(node, affinity, ports, capped_stream_request()).await
+}
+
+async fn route_request_with_resume(
+    node: &mesh::Node,
+    affinity: &AffinityRouter,
+    ports: &[u16],
+    request: BufferedHttpRequest,
+) -> (RouteDispatchOutcome, String) {
     use crate::network::openai::response::stream_resume::{
         ENABLED_FOR_TEST, MODEL_RESUMABLE_FOR_TEST,
     };
@@ -464,7 +473,6 @@ async fn route_with_resume(
             .map(|port| election::InferenceTarget::Local(*port))
             .collect(),
     );
-    let request = capped_stream_request();
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         ENABLED_FOR_TEST.scope(
@@ -688,4 +696,189 @@ async fn a_continuation_resumes_through_a_peer_host() {
         "{outcome:?}"
     );
     assert_eq!(node.routing_metrics.status_snapshot(0).resumed_requests, 1);
+}
+
+/// A backend that states counts the way Skippy does: with
+/// `x-stream-delta-usage: 1` each content chunk carries the tokens behind all
+/// the text so far (`counts`, one per chunk), without it no chunk does. A fresh
+/// request breaks after these chunks; a continuation gets `continuation`.
+async fn counting_backend(counts: &'static [u64], continuation: String, received: Received) -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (request, body_start) = read_request(&mut stream).await;
+            let head = String::from_utf8_lossy(&request[..body_start]).to_ascii_lowercase();
+            let counted = head.contains("x-stream-delta-usage: 1\r\n");
+            let continuing =
+                String::from_utf8_lossy(&request[body_start..]).contains("prefill_assistant");
+            received.lock().unwrap().push((port, request));
+            let part = |text: &str, tokens: u64| {
+                let mut chunk = sse_chunk("c1", serde_json::json!({"content":text}), None);
+                if counted {
+                    chunk["usage"] = serde_json::json!({"prompt_tokens":5,
+                        "completion_tokens":tokens,"total_tokens":5 + tokens});
+                }
+                format!("data: {chunk}\n\n")
+            };
+            let response = if continuing {
+                continuation.clone()
+            } else {
+                let texts = ["one ", "two ", "and "];
+                let parts = texts.iter().zip(counts);
+                let parts: String = parts.map(|(text, tokens)| part(text, *tokens)).collect();
+                format!("{SSE_HEAD}{parts}")
+            };
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    port
+}
+
+/// The requests the backends received, as text, in order.
+fn received_requests(received: &Received) -> Vec<String> {
+    received
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, request)| String::from_utf8_lossy(request).into_owned())
+        .collect()
+}
+
+/// The capped stream request with `header` added by the client.
+fn capped_stream_request_with(header: &str) -> BufferedHttpRequest {
+    let mut request = capped_stream_request();
+    let head = String::from_utf8(request.raw).unwrap();
+    request.raw = head
+        .replacen("\r\n", &format!("\r\n{header}\r\n"), 1)
+        .into_bytes();
+    request
+}
+
+/// Route a capped stream over two counting backends, each behind a peer host
+/// when `behind_peers`. Returns the outcome, what the caller read and what
+/// the backends received.
+async fn route_over_counting_backends(
+    counts: &'static [u64],
+    behind_peers: bool,
+    request: BufferedHttpRequest,
+) -> (RouteDispatchOutcome, String, Vec<String>) {
+    let received = Received::default();
+    let mut ports = Vec::new();
+    for _ in 0..2 {
+        let backend =
+            counting_backend(counts, continuation_stream("three"), received.clone()).await;
+        ports.push(if behind_peers {
+            peer_host(backend).await
+        } else {
+            backend
+        });
+    }
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let affinity = AffinityRouter::new();
+    let (outcome, wire) = route_request_with_resume(&node, &affinity, &ports, request).await;
+    (outcome, wire, received_requests(&received))
+}
+
+/// The node asks for counts on a capped stream, so one that breaks between two
+/// chunks resumes with the cap the count leaves (40 - 4). The counts stay
+/// between the nodes: the caller sees only the final usage frame. Holds with
+/// the backend behind a peer host too.
+#[tokio::test]
+async fn a_capped_stream_resumes_from_the_counts_on_its_chunks() {
+    for behind_peers in [false, true] {
+        let (outcome, wire, received) =
+            route_over_counting_backends(&[2, 4], behind_peers, capped_stream_request()).await;
+        assert_eq!(received.len(), 2, "{wire}");
+        assert!(received[0].contains("x-stream-delta-usage: 1\r\n"));
+        let (head, body) = received[1].split_once("\r\n\r\n").unwrap();
+        assert!(!head.contains("x-stream-delta-usage"), "{head}");
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["prefill_assistant"], "one two ");
+        assert_eq!(body["max_tokens"], 36);
+
+        assert!(wire.contains("one ") && wire.contains("three"), "{wire}");
+        assert_eq!(wire.matches("[DONE]").count(), 1, "{wire}");
+        assert_eq!(wire.matches("\"usage\"").count(), 1, "{wire}");
+        assert!(wire.contains("\"completion_tokens\":7"), "{wire}");
+        assert!(
+            matches!(outcome, RouteDispatchOutcome::RespondedWithUsage { .. }),
+            "{outcome:?}"
+        );
+    }
+}
+
+/// With a stop sequence one token can arrive in two chunks, so there are more
+/// chunks than tokens. The count is still good: the stream resumes with the
+/// cap it leaves (40 - 2), and the final usage adds the continuation's 3.
+#[tokio::test]
+async fn a_capped_stream_resumes_after_a_token_split_over_two_chunks() {
+    let (_, wire, received) =
+        route_over_counting_backends(&[1, 2, 2], false, capped_stream_request()).await;
+    assert_eq!(received.len(), 2, "{wire}");
+    let (_, body) = received[1].split_once("\r\n\r\n").unwrap();
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(body["prefill_assistant"], "one two and ");
+    assert_eq!(body["max_tokens"], 38);
+    assert!(wire.contains("three") && wire.contains("[DONE]"), "{wire}");
+    assert!(wire.contains("\"completion_tokens\":5"), "{wire}");
+}
+
+/// A client that asked for the counts itself keeps them, and those of the
+/// continuation go on from what it already received.
+#[tokio::test]
+async fn counts_the_client_asked_for_reach_it() {
+    let request = capped_stream_request_with("X-Stream-Delta-Usage: 1");
+    let (_, wire, received) = route_over_counting_backends(&[2, 4], false, request).await;
+    assert_eq!(received.len(), 2, "{wire}");
+    assert_eq!(
+        received[0]
+            .to_ascii_lowercase()
+            .matches("x-stream-delta-usage")
+            .count(),
+        1
+    );
+    assert!(wire.contains("\"completion_tokens\":2"), "{wire}");
+    assert!(wire.contains("\"completion_tokens\":4"), "{wire}");
+    assert!(wire.contains("[DONE]"), "{wire}");
+}
+
+/// A count that reaches the cap leaves nothing to generate: no target is asked
+/// to continue, and the caller sees that the stream broke.
+#[tokio::test]
+async fn a_capped_stream_with_a_spent_cap_is_not_continued() {
+    let (_, wire, received) =
+        route_over_counting_backends(&[2, 40], false, capped_stream_request()).await;
+    assert_eq!(received.len(), 1, "{wire}");
+    assert!(wire.contains("upstream_stream_incomplete"), "{wire}");
+    assert!(!wire.contains("[DONE]"), "{wire}");
+}
+
+/// A request resumes at most once. When the continuation breaks too, the
+/// caller sees the failure and the third target is not asked, although the
+/// client's own header has the continuation state counts as well.
+#[tokio::test]
+async fn a_capped_stream_that_breaks_again_stays_broken() {
+    let received = Received::default();
+    let mut ports = Vec::new();
+    let mut again = sse_chunk("c2", serde_json::json!({"content":"three"}), None);
+    again["usage"] = serde_json::json!({"prompt_tokens":9,"completion_tokens":1,"total_tokens":10});
+    for _ in 0..3 {
+        let continuation = format!("{SSE_HEAD}data: {again}\n\n");
+        ports.push(counting_backend(&[2, 4], continuation, received.clone()).await);
+    }
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let request = capped_stream_request_with("X-Stream-Delta-Usage: 1");
+    let (_, wire) = route_request_with_resume(&node, &AffinityRouter::new(), &ports, request).await;
+    assert_eq!(received_requests(&received).len(), 2, "{wire}");
+    assert!(wire.contains("three"), "{wire}");
+    // The continuation's count goes on from the delivered one (4 + 1).
+    assert!(wire.contains("\"completion_tokens\":5"), "{wire}");
+    assert!(wire.contains("upstream_stream_incomplete"), "{wire}");
+    assert!(!wire.contains("[DONE]"), "{wire}");
 }
