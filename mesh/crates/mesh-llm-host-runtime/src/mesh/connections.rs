@@ -1704,37 +1704,20 @@ impl Node {
             let Some(conn) = conn else {
                 return;
             };
-            let path_list = conn.paths();
-            for path_info in &path_list {
-                if !path_info.is_selected() {
-                    continue;
-                }
-                let rtt_ms = path_info.rtt().as_millis() as u32;
-                let rtt_ms = (rtt_ms != 0).then_some(rtt_ms);
-                let path_type = if path_info.is_ip() { "direct" } else { "relay" };
-                if let Some(rtt_ms) = rtt_ms {
-                    emit_mesh_info(format!(
-                        "📡 Peer {} RTT recheck: {}ms ({})",
-                        peer_id.fmt_short(),
-                        rtt_ms,
-                        path_type
-                    ));
-                }
-                node_for_recheck
-                    .update_peer_selected_path(
-                        peer_id,
-                        SelectedPathObservation {
-                            path_type,
-                            rtt_ms,
-                            observed_direct_remote_addr: match path_info.remote_addr() {
-                                TransportAddr::Ip(addr) => Some(*addr),
-                                _ => None,
-                            },
-                        },
-                    )
-                    .await;
-                break;
+            let Some(observation) = selected_path_observation(&conn) else {
+                return;
+            };
+            if let Some(rtt_ms) = observation.rtt_ms {
+                emit_mesh_info(format!(
+                    "📡 Peer {} RTT recheck: {}ms ({})",
+                    peer_id.fmt_short(),
+                    rtt_ms,
+                    observation.path_type
+                ));
             }
+            node_for_recheck
+                .update_peer_selected_path(peer_id, observation)
+                .await;
         });
     }
 }

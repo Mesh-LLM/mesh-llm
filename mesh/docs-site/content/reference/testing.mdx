@@ -77,6 +77,14 @@ served by the other. To test one model split across machines, follow
 [Running large models](/docs/running-models/running-large-models/) and verify
 that the topology has two stage owners.
 
+With fresh GPU measurements on both nodes, check the layer ranges in the
+topology log. Add a spare worker without a measurement. At the same workload
+and network target, the measured split should stay in place. Repeat without
+a usable measurement on the coordinator. Check for
+`placement_fallback=missing_or_stale_candidate_speed` and match the short IDs
+in `missing_speed_nodes` to the selected owners in `stages`. The spare should
+only appear if it owns a stage.
+
 ## Runtime daemon lifecycle matrix
 
 Use a fresh test profile for each scenario. Check the

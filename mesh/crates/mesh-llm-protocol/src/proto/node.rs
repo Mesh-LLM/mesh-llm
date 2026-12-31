@@ -719,6 +719,10 @@ pub struct HardwareInfo {
     /// Introduced in v0.77.0; itemizes the capacity behind PeerAnnouncement.vram_bytes
     #[prost(message, optional, tag = "4")]
     pub memory: ::core::option::Option<MemoryInfo>,
+    /// Original measurement time for gpus[].mem_bandwidth_gbps. Older peers omit
+    /// it. A heartbeat or relay must never refresh a cached GPU measurement.
+    #[prost(uint64, optional, tag = "5")]
+    pub gpu_benchmark_unix_secs: ::core::option::Option<u64>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GpuInfo {
@@ -762,6 +766,9 @@ pub struct MemoryInfo {
     /// Withheld by platform policy on unified-memory hosts (for example the 10% of RAM the Tegra collector keeps back); zero for discrete GPUs
     #[prost(uint64, optional, tag = "7")]
     pub platform_reserve_bytes: ::core::option::Option<u64>,
+    /// Incoming stages use a locally selected device already reflected in the advertised budget
+    #[prost(bool, optional, tag = "8")]
+    pub worker_device_pinned: ::core::option::Option<bool>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignedNodeOwnership {

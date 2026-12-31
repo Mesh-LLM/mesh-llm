@@ -629,12 +629,13 @@ fn now_unix_nanos() -> i64 {
 
 /// Stage-0 compute meters of running split generations, keyed by run id, so
 /// the split coordinator can read the local stage's busy time alongside the
-/// peer stages' reported status.
+/// peer stages' reported status. A cancelled blocking load can finish after
+/// its run was forgotten. The registry must not keep its meter alive.
 static STAGE0_COMPUTE_METERS: std::sync::LazyLock<
     std::sync::Mutex<
         std::collections::HashMap<
             String,
-            std::sync::Arc<skippy_serving::compute_meter::StageComputeMeter>,
+            std::sync::Weak<skippy_serving::compute_meter::StageComputeMeter>,
         >,
     >,
 > = std::sync::LazyLock::new(Default::default);
@@ -644,14 +645,15 @@ fn register_stage0_compute_meter(run_id: &str, runtime: &SkippyRuntimeHandle) {
         return;
     };
     if let Ok(mut meters) = STAGE0_COMPUTE_METERS.lock() {
-        meters.insert(run_id.to_string(), state);
+        meters.retain(|_, meter| meter.strong_count() > 0);
+        meters.insert(run_id.to_string(), std::sync::Arc::downgrade(&state));
     }
 }
 
 pub(crate) fn stage0_compute_meter(
     run_id: &str,
 ) -> Option<std::sync::Arc<skippy_serving::compute_meter::StageComputeMeter>> {
-    STAGE0_COMPUTE_METERS.lock().ok()?.get(run_id).cloned()
+    STAGE0_COMPUTE_METERS.lock().ok()?.get(run_id)?.upgrade()
 }
 
 pub(crate) fn forget_stage0_compute_meter(run_id: &str) {

@@ -84,8 +84,11 @@ The [architecture hub](/docs/architecture/) explains how Mesh routes requests in
 
 A split is for models that are too big for each machine on its own. For every token, the machines run their layers one after the other and send the result over the network. If the model fits on your fastest machine, run it there instead.
 
-The default placement uses capacity. If your machines have different speeds,
-choose the same strategy on each one. For example, start the first machine
+By default, Mesh uses recent GPU measurements to choose the workers and
+layer ranges that minimise the time per token for one request. It accounts
+for network transfers and checks that each stage fits in memory.
+
+Choose the same strategy on each machine. For example, start the first machine
 as follows and add `--strategy interactive` to the second machine's join
 command above.
 
@@ -95,15 +98,25 @@ mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split --strategy i
 
 A strategy fills in defaults that you have not set explicitly.
 
-- `interactive` is for one conversation at a time. It puts as many layers as possible on the fastest machine in the split. It also turns on speculation, which guesses the next words from text already seen: a gain on code, but it can be a loss on prose. Add `--speculative-strategy disabled` to leave it out.
-- `throughput` is for several requests at once. It gives each machine the share it can run in the same time, and keeps adjusting while it serves.
+- `interactive` uses the same placement as the default (`balanced`). It also turns on speculation, which guesses the next words from text already seen. This can help with code and slow down prose. Add `--speculative-strategy disabled` to leave it out.
+- `throughput` is for several requests at once. It accounts for the slowest stage and the number of parallel requests, and can adjust the split while serving.
+
+The CUDA, ROCm and Metal runtimes ship `skippy-gpu-benchmark`. Vulkan and CPU
+runtimes do not. For example, a two-machine split with a fresh Vulkan install
+and a CUDA machine uses memory and network capacity because the Vulkan
+machine has no speed measurement. The topology log reports
+`placement_fallback=missing_or_stale_candidate_speed`. Look up the short IDs
+in `missing_speed_nodes` under `stages` to identify the affected machines.
+An unused worker without a measurement does not trigger this fallback.
+
+On first launch, a split can start before the benchmark finishes. Restart
+after it finishes to use the measurement at startup.
 
 In a [Mesh 0.81.0 test](https://github.com/Mesh-LLM/mesh-llm/issues/1001#issuecomment-8083125950)
 on one laptop and desktop pair, `interactive` increased single-request
 throughput from 10 to 21.5 tokens per second. That test capped memory to
-force a split and disabled speculation.
-
-Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. If a machine in the split has no measured speed when the split starts, Mesh logs a warning and keeps the default placement. The first launch on a new machine can split the model before the measurement ends. With `interactive`, restart after the measurement finishes to use the recorded speeds.
+force a split and disabled speculation. The Vulkan laptop used a cached
+measurement from an earlier ROCm run.
 
 For exact settings and precedence, see [Choosing a serving strategy](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/USAGE.md#choosing-a-serving-strategy)
 and the [configuration reference](/docs/configuration/config-reference/).

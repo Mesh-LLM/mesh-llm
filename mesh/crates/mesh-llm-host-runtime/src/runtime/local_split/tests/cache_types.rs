@@ -55,7 +55,7 @@ fn an_on_demand_load_plans_with_the_cache_types_it_starts_with() {
 
         // Planning, which has the last word on what is launched.
         let (k, v) = chosen_cache_types(config.models.first(), config.defaults.as_ref());
-        let planned = split_runtime_kv_bytes_per_token(&package(32), &meta, k, v).unwrap();
+        let planned = split_kv_costs(&package(32), &meta, k, v).unwrap().0;
         // Skippy, which reads the same settings by itself.
         let loaded = skippy::resolve_skippy_config_for_selector(
             skippy::SkippyConfigResolveRequest {

@@ -7887,7 +7887,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 [[package]]
 name = "skippy-analytics"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7907,7 +7907,7 @@ dependencies = [
 [[package]]
 name = "skippy-ane"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "block2",
@@ -7930,7 +7930,7 @@ dependencies = [
 [[package]]
 name = "skippy-ane-scheduler"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "skippy-offload",
 ]
@@ -7938,7 +7938,7 @@ dependencies = [
 [[package]]
 name = "skippy-api"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7978,7 +7978,7 @@ dependencies = [
 [[package]]
 name = "skippy-cache"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "blake3",
@@ -7994,7 +7994,7 @@ dependencies = [
 [[package]]
 name = "skippy-commands"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8031,7 +8031,7 @@ dependencies = [
 [[package]]
 name = "skippy-config"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "serde",
@@ -8042,7 +8042,7 @@ dependencies = [
 [[package]]
 name = "skippy-coordinator"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "skippy-model-artifact",
  "skippy-scheduler",
@@ -8052,7 +8052,7 @@ dependencies = [
 [[package]]
 name = "skippy-events"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde",
  "uuid",
@@ -8061,7 +8061,7 @@ dependencies = [
 [[package]]
 name = "skippy-ffi"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "bindgen",
  "libloading 0.9.0",
@@ -8072,7 +8072,7 @@ dependencies = [
 [[package]]
 name = "skippy-gpu-bench"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde",
  "serde_json",
@@ -8085,7 +8085,7 @@ dependencies = [
 [[package]]
 name = "skippy-guardrails"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde_json",
 ]
@@ -8093,7 +8093,7 @@ dependencies = [
 [[package]]
 name = "skippy-hardware-profile"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "libc",
  "libloading 0.9.0",
@@ -8107,7 +8107,7 @@ dependencies = [
 [[package]]
 name = "skippy-hf-hub"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "base64 0.23.1",
  "bon",
@@ -8139,7 +8139,7 @@ dependencies = [
 [[package]]
 name = "skippy-inference-api"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "async-trait",
  "axum",
@@ -8163,12 +8163,12 @@ dependencies = [
 [[package]]
 name = "skippy-metrics"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 
 [[package]]
 name = "skippy-model"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "clap",
@@ -8184,7 +8184,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-artifact"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8196,7 +8196,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-hf"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8222,7 +8222,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-package"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8248,7 +8248,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-ref"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde",
 ]
@@ -8256,7 +8256,7 @@ dependencies = [
 [[package]]
 name = "skippy-model-resolver"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "serde",
@@ -8268,10 +8268,11 @@ dependencies = [
 [[package]]
 name = "skippy-native-runtime"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "hex",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -8280,7 +8281,7 @@ dependencies = [
 [[package]]
 name = "skippy-offload"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "sha2 0.11.3",
  "thiserror 2.0.21",
@@ -8290,7 +8291,7 @@ dependencies = [
 [[package]]
 name = "skippy-onnx"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8332,7 +8333,7 @@ dependencies = [
 [[package]]
 name = "skippy-onnx-protobuf"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "protobuf",
  "protobuf-codegen",
@@ -8341,7 +8342,7 @@ dependencies = [
 [[package]]
 name = "skippy-package-format"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde",
  "serde_json",
@@ -8351,7 +8352,7 @@ dependencies = [
 [[package]]
 name = "skippy-protocol"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "prost",
  "prost-build",
@@ -8364,7 +8365,7 @@ dependencies = [
 [[package]]
 name = "skippy-receipt-audit"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "hex",
@@ -8383,7 +8384,7 @@ dependencies = [
 [[package]]
 name = "skippy-receipts"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8401,7 +8402,7 @@ dependencies = [
 [[package]]
 name = "skippy-runtime"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "crossbeam-queue",
@@ -8424,7 +8425,7 @@ dependencies = [
 [[package]]
 name = "skippy-runtime-install"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -8448,7 +8449,7 @@ dependencies = [
 [[package]]
 name = "skippy-scheduler"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "skippy-ane-scheduler",
  "skippy-offload",
@@ -8459,7 +8460,7 @@ dependencies = [
 [[package]]
 name = "skippy-serving"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "ahash",
  "anyhow",
@@ -8502,7 +8503,7 @@ dependencies = [
 [[package]]
 name = "skippy-subprocess"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -8512,7 +8513,7 @@ dependencies = [
 [[package]]
 name = "skippy-tokenizer"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde",
 ]
@@ -8520,7 +8521,7 @@ dependencies = [
 [[package]]
 name = "skippy-topology"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "serde",
  "serde_json",
@@ -8529,7 +8530,7 @@ dependencies = [
 [[package]]
 name = "skippy-trace"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/skippy?branch=main#f1dada15d1f4ad0e29b63a5030a35e443734bd74"
+source = "git+https://github.com/Mesh-LLM/skippy?branch=main#acd0e56ce93e4a1ed28eca09b7a338917700ecec"
 dependencies = [
  "opentelemetry-proto",
  "prost",

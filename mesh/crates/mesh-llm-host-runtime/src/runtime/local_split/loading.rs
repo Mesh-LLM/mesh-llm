@@ -4,7 +4,7 @@ use super::{
     LocalRuntimeBackendHandle, LocalRuntimeModelHandle, OpenAiGuardrailPolicyHandle,
     RuntimeSliceStagePlan, SplitActivationCodec, SplitGenerationCleanup,
     SplitRuntimeGenerationHandle, SplitTopologyGeneration, alloc_local_port, pinned_stage_device,
-    split_participant_labels, split_stage_plan_labels, stop_split_generation,
+    split_participant_labels, split_stage_plan_labels, stop_split_generation_cleanup,
 };
 use crate::inference::skippy;
 use crate::mesh;
@@ -290,14 +290,10 @@ pub(super) async fn load_split_runtime_generation(
 ) -> Result<SplitRuntimeGenerationHandle> {
     let topology_op =
         super::topology_events::TopologyAssemblyOperation::begin(&spec.generation.topology_id);
-    let mut cleanup_on_error = false;
-    let result = Box::pin(load_split_runtime_generation_inner(
-        &spec,
-        &mut cleanup_on_error,
-    ))
-    .await;
+    let mut cleanup = None;
+    let result = Box::pin(load_split_runtime_generation_inner(&spec, &mut cleanup)).await;
     if let Err(error) = &result
-        && cleanup_on_error
+        && let Some(cleanup) = cleanup
     {
         tracing::warn!(
             model_ref = spec.model_ref,
@@ -307,7 +303,7 @@ pub(super) async fn load_split_runtime_generation(
             error = %error,
             "cleaning up split runtime generation after failed load"
         );
-        stop_split_generation(spec.node, spec.generation, spec.generation.generation).await;
+        stop_split_generation_cleanup(cleanup, spec.generation.generation).await;
     }
     match &result {
         Ok(_) => topology_op.ready(),
@@ -322,7 +318,7 @@ pub(super) async fn load_split_runtime_generation(
 #[allow(clippy::too_many_lines)]
 pub(super) async fn load_split_runtime_generation_inner(
     spec: &SplitGenerationLoadSpec<'_>,
-    cleanup_on_error: &mut bool,
+    cleanup: &mut Option<SplitGenerationCleanup>,
 ) -> Result<SplitRuntimeGenerationHandle> {
     let mut settings = split_generation_load_settings(spec).await?;
     anyhow::ensure!(
@@ -333,6 +329,7 @@ pub(super) async fn load_split_runtime_generation_inner(
     );
 
     claim_split_coordinator_lease(spec.node, spec.model_ref, spec.package, spec.generation).await?;
+    *cleanup = Some(SplitGenerationCleanup::new(spec.node, spec.generation));
 
     let mut ready_by_stage: HashMap<String, skippy::StageStatusSnapshot> = HashMap::new();
     let mut downstream: Option<skippy::StagePeerDescriptor> = None;
@@ -365,7 +362,6 @@ pub(super) async fn load_split_runtime_generation_inner(
     let downstream = Box::pin(load_downstream_split_runtime_stages(
         spec,
         &mut settings,
-        cleanup_on_error,
         &mut ready_by_stage,
         &mut downstream,
         &stage0_return_endpoint,
@@ -497,9 +493,7 @@ pub(super) async fn load_split_runtime_generation_inner(
             },
         },
         death_rx,
-        cleanup: Some(SplitGenerationCleanup {
-            generation: spec.generation.clone(),
-        }),
+        cleanup: cleanup.take(),
         coordinator_rx: None,
         coordinator_task: None,
     })
@@ -658,13 +652,11 @@ pub(super) fn apply_admitted_activation_frontier(
 pub(super) async fn load_downstream_split_runtime_stages(
     spec: &SplitGenerationLoadSpec<'_>,
     settings: &mut SplitGenerationLoadSettings<'_>,
-    cleanup_on_error: &mut bool,
     ready_by_stage: &mut HashMap<String, skippy::StageStatusSnapshot>,
     downstream: &mut Option<skippy::StagePeerDescriptor>,
     stage0_return_endpoint: &str,
 ) -> Result<skippy::StagePeerDescriptor> {
     for stage in spec.generation.stages.iter().skip(1).rev() {
-        *cleanup_on_error = true;
         let load = split_runtime_stage_load_request(
             spec,
             settings,
@@ -1166,6 +1158,9 @@ async fn materialize_split_default_dflash(
 pub(super) struct SplitDFlashFinalStageCharge {
     /// The draft's weights and the target tensors it borrows.
     pub(super) reserve_bytes: u64,
+    /// Only the draft model follows the independent draft device selection.
+    pub(super) draft_bytes: u64,
+    pub(super) draft_layers: Option<u32>,
     /// The draft context's KV per token.
     pub(super) kv_bytes_per_token: u64,
 }
@@ -1182,19 +1177,9 @@ const FALLBACK_DFLASH_DRAFT_KV_BYTES_PER_TOKEN: u64 = 8 * 8 * (128 + 128) * 2;
 /// when the load resolves no draft. A default draft is charged whether or
 /// not this node has cached it, since the final stage fetches its own copy.
 pub(super) fn split_dflash_final_stage_charge(
-    request: skippy::SkippyConfigResolveRequest<'_>,
-    config_model_id: Option<&str>,
+    resolved: &skippy::ResolvedSkippyConfig,
     package: &skippy::SkippyPackageIdentity,
 ) -> SplitDFlashFinalStageCharge {
-    crate::inference::skippy::refresh_dflash_pairing_index();
-    let resolved = match skippy::resolve_skippy_config_for_selector_with_publisher_defaults(
-        request,
-        config_model_id,
-        package.publisher_defaults.as_ref(),
-    ) {
-        Ok(resolved) => resolved,
-        Err(_) => return SplitDFlashFinalStageCharge::default(),
-    };
     let Some(dflash) = resolved.speculative.decode.dflash.as_ref() else {
         return SplitDFlashFinalStageCharge::default();
     };
@@ -1203,19 +1188,22 @@ pub(super) fn split_dflash_final_stage_charge(
         Some(chosen) => chosen.pairing.draft.bytes,
         None => std::fs::metadata(draft_path).map_or(0, |meta| meta.len()),
     };
+    let meta = crate::models::gguf::scan_gguf_compact_meta(draft_path);
     SplitDFlashFinalStageCharge {
+        draft_bytes,
+        draft_layers: meta.as_ref().map(|meta| meta.layer_count),
         reserve_bytes: draft_bytes.saturating_add(
             skippy_api::package::split_dflash_borrowed_tensor_bytes(package),
         ),
-        kv_bytes_per_token: dflash_draft_kv_bytes_per_token(draft_path),
+        kv_bytes_per_token: dflash_draft_kv_bytes_per_token(meta.as_ref()),
     }
 }
 
-/// KV bytes per context token of the DFlash draft at `path`, from its header,
+/// KV bytes per context token of the DFlash draft, from its header,
 /// at F16. Every draft layer is charged a full context, sliding-window ones
 /// included, which over-charges by at most the draft's few windowed layers.
-fn dflash_draft_kv_bytes_per_token(path: &Path) -> u64 {
-    let Some(meta) = crate::models::gguf::scan_gguf_compact_meta(path) else {
+fn dflash_draft_kv_bytes_per_token(meta: Option<&models::gguf::GgufCompactMeta>) -> u64 {
+    let Some(meta) = meta else {
         return FALLBACK_DFLASH_DRAFT_KV_BYTES_PER_TOKEN;
     };
     let per_layer = u64::from(meta.kv_head_count.max(1))
@@ -1286,9 +1274,11 @@ async fn split_dflash_plan(
 }
 
 pub(super) fn split_allocatable_memory_bytes(spec: &SplitGenerationLoadSpec<'_>) -> Option<u64> {
-    spec.capacity_budget_bytes
-        .filter(|bytes| *bytes > 0)
-        .or_else(|| spec.pinned_gpu.map(|gpu| gpu.allocatable_vram_bytes()))
+    super::local_split_budget(
+        spec.capacity_budget_bytes,
+        spec.pinned_gpu,
+        spec.node.vram_bytes(),
+    )
 }
 
 pub(super) fn apply_split_generation_pinned_device(
@@ -1300,6 +1290,17 @@ pub(super) fn apply_split_generation_pinned_device(
         && let Some(gpu) = pinned_gpu
     {
         config.selected_device = Some(pinned_stage_device(gpu));
+    }
+    // Skippy selects main_gpu = -1 for CPU. llama.cpp only drops its
+    // auto-discovered GPU compute buffers in single-device mode. Keep
+    // this override on stage zero's private copy, never on worker loads.
+    if let Some(device) = &config.selected_device
+        && matches!(device.backend_device.as_str(), "CPU" | "CPU0")
+    {
+        config.split_mode = skippy_protocol::SplitMode::None;
+        config.main_gpu = None;
+        // mtmd chooses its own GPU by default, independently of the target.
+        config.projector_use_gpu = Some(false);
     }
 }
 

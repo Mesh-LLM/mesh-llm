@@ -17,10 +17,16 @@
 //! 5. If the deadline expires with in-flight still > 0, force-cancel is
 //!    triggered and state moves to `Unloading`.
 //!
+//! A voluntary split cutover may return its own drain to Serving without
+//! interrupting admitted work. An explicit unload always takes precedence.
+//!
 //! Model-target drain resolves to exactly one instance or returns an ambiguity
 //! error. Instance-target drain never affects sibling instances sharing the same
 //! model name.
 
+mod cutover;
+
+use cutover::DrainOwner;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -250,8 +256,8 @@ pub(crate) struct InstanceLifecycleRecord {
     /// `None` means no deadline (wait indefinitely for zero in-flight).
     drain_deadline: Option<Instant>,
 
-    /// Whether a drain has been initiated (idempotency guard).
-    draining_initiated: bool,
+    /// Only a voluntary cutover may reopen admission after a drain.
+    drain_owner: Option<DrainOwner>,
 
     /// Bounded history of recent transitions.
     history: VecDeque<TransitionEntry>,
@@ -274,7 +280,7 @@ impl InstanceLifecycleRecord {
             state: initial_state,
             in_flight: std::sync::Arc::new(InFlightTracker::new()),
             drain_deadline: None,
-            draining_initiated: false,
+            drain_owner: None,
             history: VecDeque::with_capacity(max_history.max(1)),
             max_history: max_history.max(1),
             last_error: None,
@@ -330,14 +336,13 @@ impl InstanceLifecycleRecord {
 
     /// Mark this instance as draining with the given deadline.
     ///
-    /// Returns `Ok(())` on success, or an error if:
-    /// - The instance is not in a drainable state (not Serving)
-    /// - A drain was already initiated (idempotent rejection)
+    /// An explicit unload takes priority over a voluntary cutover. Repeated
+    /// unload requests can shorten the deadline but cannot extend it.
     pub(crate) fn mark_draining(
         &mut self,
         deadline: Instant,
     ) -> Result<(), InstanceLifecycleError> {
-        if self.draining_initiated {
+        if self.drain_owner == Some(DrainOwner::Unload) {
             if self.state == InstanceLifecycleState::Draining {
                 self.drain_deadline = Some(match self.drain_deadline {
                     Some(current) => current.min(deadline),
@@ -347,13 +352,22 @@ impl InstanceLifecycleRecord {
             return Ok(());
         }
 
+        if self.drain_owner == Some(DrainOwner::Cutover)
+            && self.state == InstanceLifecycleState::Draining
+        {
+            // An operator unload owns its own deadline even when a voluntary
+            // cutover has already stopped admission.
+            self.drain_owner = Some(DrainOwner::Unload);
+            self.drain_deadline = Some(deadline);
+            return Ok(());
+        }
         if self.state != InstanceLifecycleState::Serving {
             return Err(InstanceLifecycleError::NotDrainable { state: self.state });
         }
 
         self.transition_to(InstanceLifecycleState::Draining)?;
         self.drain_deadline = Some(deadline);
-        self.draining_initiated = true;
+        self.drain_owner = Some(DrainOwner::Unload);
         Ok(())
     }
 
@@ -395,31 +409,6 @@ impl InstanceLifecycleRecord {
         Ok(())
     }
 
-    /// Reopens a drained instance that goes on serving the same model:
-    /// back to `Serving`, keeping the same in-flight tracker, so a request
-    /// that outlived the drain deadline is still counted by the next drain.
-    /// `Draining` is otherwise one-way; only a drain that was abandoned
-    /// before the model went down may come back this way.
-    pub(crate) fn reopen_after_drain(&mut self) -> Result<(), InstanceLifecycleError> {
-        if self.state != InstanceLifecycleState::Draining {
-            return Err(InstanceLifecycleError::InvalidTransition {
-                from: self.state,
-                to: InstanceLifecycleState::Serving,
-            });
-        }
-        self.history.push_back(TransitionEntry {
-            from: InstanceLifecycleState::Draining,
-            to: InstanceLifecycleState::Serving,
-        });
-        while self.history.len() > self.max_history {
-            self.history.pop_front();
-        }
-        self.state = InstanceLifecycleState::Serving;
-        self.drain_deadline = None;
-        self.draining_initiated = false;
-        Ok(())
-    }
-
     /// Transition to a new state. Validates the transition and records history.
     pub(crate) fn transition_to(
         &mut self,
@@ -427,21 +416,21 @@ impl InstanceLifecycleRecord {
     ) -> Result<(), InstanceLifecycleError> {
         match Self::validate_transition(self.state, next) {
             TransitionResult::Ok(prev) => {
-                let entry = TransitionEntry {
-                    from: prev,
-                    to: next,
-                };
-                self.history.push_back(entry);
-                while self.history.len() > self.max_history {
-                    self.history.pop_front();
-                }
-                self.state = next;
+                self.record_transition(prev, next);
                 Ok(())
             }
             TransitionResult::Invalid { from, to } => {
                 Err(InstanceLifecycleError::InvalidTransition { from, to })
             }
         }
+    }
+
+    fn record_transition(&mut self, from: InstanceLifecycleState, next: InstanceLifecycleState) {
+        self.history.push_back(TransitionEntry { from, to: next });
+        while self.history.len() > self.max_history {
+            self.history.pop_front();
+        }
+        self.state = next;
     }
 
     /// Validate a transition without applying it.
@@ -1310,10 +1299,9 @@ mod tests {
         let mut record = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
         record.admit_request();
         let tracker = record.in_flight_tracker();
-        record
-            .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
-            .unwrap();
-        record.reopen_after_drain().unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(1);
+        assert!(record.begin_cutover_drain(deadline));
+        record.cancel_cutover_drain(deadline);
         assert!(record.is_accepting_work());
         assert!(std::sync::Arc::ptr_eq(
             &tracker,
@@ -1324,8 +1312,8 @@ mod tests {
         record
             .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
             .unwrap();
-        // Only a draining instance may reopen.
-        let mut serving = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
-        assert!(serving.reopen_after_drain().is_err());
+        // A stale cancellation must not undo the new unload.
+        record.cancel_cutover_drain(deadline);
+        assert_eq!(record.state(), InstanceLifecycleState::Draining);
     }
 }

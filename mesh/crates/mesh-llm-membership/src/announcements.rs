@@ -184,8 +184,7 @@ pub fn apply_transitive_ann(
     existing.hosted_models_known = ann.hosted_models.is_some();
     existing.role = ann.role.clone();
     merge_first_joined_mesh_ts(&mut existing.first_joined_mesh_ts, ann.first_joined_mesh_ts);
-    let capacity_changed = existing.vram_bytes != ann.vram_bytes;
-    existing.vram_bytes = ann.vram_bytes;
+    merge_relayed_capacity(existing, ann);
     // Only advance addr if the transitive announcement is at least as path-rich,
     // so a direct peer's richer address is not overwritten by a weaker transitive one.
     if !addr.addrs.is_empty() && addr.addrs.len() >= existing.addr.addrs.len() {
@@ -194,38 +193,8 @@ pub fn apply_transitive_ann(
     if ann.version.is_some() {
         existing.version = ann.version.clone();
     }
-    if ann.gpu_name.is_some() {
-        existing.gpu_name = ann.gpu_name.clone();
-    }
     if ann.hostname.is_some() {
         existing.hostname = ann.hostname.clone();
-    }
-    if ann.is_soc.is_some() {
-        existing.is_soc = ann.is_soc;
-    }
-    if ann.gpu_vram.is_some() {
-        existing.gpu_vram = ann.gpu_vram.clone();
-    }
-    if ann.gpu_reserved_bytes.is_some() {
-        existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
-    }
-    match ann.memory {
-        Some(memory) => existing.memory = Some(memory),
-        // A relay that predates the block strips it. The cached block only
-        // explains the capacity it arrived with: keep it while that capacity
-        // is unchanged, drop it once the capacity moved, so a stale breakdown
-        // is never paired with the new budget and rebroadcast as such.
-        None if capacity_changed => existing.memory = None,
-        None => {}
-    }
-    if ann.gpu_mem_bandwidth_gbps.is_some() {
-        existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
-    }
-    if ann.gpu_compute_tflops_fp32.is_some() {
-        existing.gpu_compute_tflops_fp32 = ann.gpu_compute_tflops_fp32.clone();
-    }
-    if ann.gpu_compute_tflops_fp16.is_some() {
-        existing.gpu_compute_tflops_fp16 = ann.gpu_compute_tflops_fp16.clone();
     }
     existing.models = ann.models.clone();
     existing.available_models.clear();
@@ -379,6 +348,52 @@ pub fn peer_hardware_changed(old_peer: &PeerInfo, updated_peer: &PeerInfo) -> bo
         || old_peer.gpu_compute_tflops_fp16 != updated_peer.gpu_compute_tflops_fp16
 }
 
+// Measurements are indexed by device order. A missing field must not inherit
+// values from a different snapshot, even if the total VRAM is unchanged.
+fn replace_gpu_inventory(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
+    existing.gpu_name = ann.gpu_name.clone();
+    existing.is_soc = ann.is_soc;
+    existing.gpu_vram = ann.gpu_vram.clone();
+    existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
+    existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
+    existing.gpu_compute_tflops_fp32 = ann.gpu_compute_tflops_fp32.clone();
+    existing.gpu_compute_tflops_fp16 = ann.gpu_compute_tflops_fp16.clone();
+}
+
+fn merge_relayed_capacity(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
+    if !existing.is_admitted() {
+        // The breakdown and the indexed GPU fields belong to one snapshot.
+        replace_gpu_inventory(existing, ann);
+        existing.memory = ann.memory;
+        existing.vram_bytes = ann.vram_bytes;
+        return;
+    }
+
+    // Only the worker can disclose or unpin its memory, or raise its budget.
+    let Some(direct) = existing.memory.as_mut() else {
+        return;
+    };
+    if direct.worker_device_pinned || ann.vram_bytes > existing.vram_bytes {
+        return;
+    }
+    if let Some(reported) = ann.memory {
+        // Keep physical memory and host limits from the worker. In particular,
+        // a zero offload share would remove a nonzero limit on CPU stages.
+        let usable = direct
+            .usable_bytes
+            .min(reported.usable_bytes)
+            .min(ann.vram_bytes);
+        direct.configured_reserve_bytes = direct
+            .configured_reserve_bytes
+            .saturating_add(direct.usable_bytes - usable);
+        direct.usable_bytes = usable;
+    } else if ann.vram_bytes != existing.vram_bytes {
+        // A legacy relay supplied a different budget without a breakdown.
+        existing.memory = None;
+    }
+    existing.vram_bytes = ann.vram_bytes;
+}
+
 pub fn update_existing_direct_peer(
     existing: &mut PeerInfo,
     addr: EndpointAddr,
@@ -450,15 +465,9 @@ pub fn update_existing_direct_peer(
     if ann.version.is_some() {
         existing.version = ann.version.clone();
     }
-    existing.gpu_name = ann.gpu_name.clone();
     existing.hostname = ann.hostname.clone();
-    existing.is_soc = ann.is_soc;
-    existing.gpu_vram = ann.gpu_vram.clone();
-    existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
+    replace_gpu_inventory(existing, ann);
     existing.memory = ann.memory;
-    existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
-    existing.gpu_compute_tflops_fp32 = ann.gpu_compute_tflops_fp32.clone();
-    existing.gpu_compute_tflops_fp16 = ann.gpu_compute_tflops_fp16.clone();
     if ann.experts_summary.is_some() {
         existing.experts_summary = ann.experts_summary.clone();
     }

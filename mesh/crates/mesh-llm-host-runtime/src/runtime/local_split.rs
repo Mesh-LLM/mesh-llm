@@ -20,10 +20,12 @@ use super::local::{
     OpenAiGuardrailPolicyHandle, alloc_local_port, mmproj_path_for_model, pinned_stage_device,
     resolved_model_name,
 };
+use super::local_package::decode_speed::LocalStageResources;
+use super::local_package::device_budget::DeviceState;
 use super::local_package::{
     SplitParticipant, SplitParticipantExclusion, SplitParticipantSnapshot,
-    collect_split_participants, resolve_split_runtime_package, split_runtime_compact_meta,
-    split_runtime_kv_bytes_per_token,
+    collect_split_participants, resolve_split_runtime_package, split_block_costs, split_kv_blocks,
+    split_kv_totals, split_runtime_compact_meta,
 };
 use super::split_participant_settle::{
     SplitParticipantWaitRequest, wait_for_split_membership, wait_for_split_participants,
@@ -54,9 +56,23 @@ use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
     stop_split_generation,
 };
-pub(super) use drain::{DrainAnswer, answer_drain};
+pub(super) use drain::answer_drain;
 use recovery::split_stages_meet_minimum;
 pub(super) use return_retry::ReturnRetryGate;
+
+/// Device selection can narrow the advertised budget (including
+/// `--max-vram`), never enlarge it. A zero device capacity is a hard limit.
+fn local_split_budget(
+    budget: Option<u64>,
+    pinned: Option<&crate::runtime::StartupPinnedGpuTarget>,
+    advertised: u64,
+) -> Option<u64> {
+    coordinator::split_replan_local_capacity_override(
+        budget,
+        pinned.map(|gpu| gpu.allocatable_vram_bytes()),
+    )
+    .map(|bytes| bytes.min(advertised))
+}
 
 fn split_coordinator_lease_until_unix_ms() -> u64 {
     super::local::current_time_unix_ms()
@@ -95,10 +111,8 @@ pub(super) struct SplitRuntimeGenerationHandle {
 }
 
 pub(super) enum SplitCoordinatorEvent {
-    /// Stop admitting new requests to the serving generation and hand back its
-    /// lifecycle record so the coordinator can wait for in-flight work before
-    /// a planned cutover. Admission resumes when the next `Replace` re-arms
-    /// the record, or when the coordinator re-arms it after a failed load.
+    /// Hand back the serving lifecycle. Only the coordinator receiving the
+    /// reply may initiate a drain, so a stale request cannot block admission.
     Drain(SplitCoordinatorDrainEvent),
     Replace(Box<SplitCoordinatorReplaceEvent>),
     LocalFallback(SplitCoordinatorLocalFallbackEvent),
@@ -111,15 +125,12 @@ pub(super) enum SplitCoordinatorEvent {
 pub(super) struct SplitCoordinatorDrainEvent {
     pub(super) reason: &'static str,
     pub(super) deadline: std::time::Instant,
-    pub(super) ack: tokio::sync::oneshot::Sender<
-        Option<
-            std::sync::Arc<tokio::sync::Mutex<super::instance_lifecycle::InstanceLifecycleRecord>>,
-        >,
-    >,
+    pub(super) ack: tokio::sync::oneshot::Sender<drain::DrainAckLifecycle>,
 }
 
 pub(super) struct SplitCoordinatorReplaceEvent {
     pub(super) reason: &'static str,
+    pub(super) cutover_drain: Option<std::time::Instant>,
     pub(super) generation: u64,
     pub(super) loaded: SplitRuntimeGenerationHandle,
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
@@ -159,17 +170,40 @@ pub(super) enum SplitCoordinatorAck {
     Declined,
 }
 
-#[derive(Clone, Debug)]
+/// Own the worker stages from the first load through publication. Aborting
+/// a coordinator or dropping its queued event must release the same run.
 pub(super) struct SplitGenerationCleanup {
-    generation: SplitTopologyGeneration,
+    pending: Option<(mesh::Node, SplitTopologyGeneration)>,
+}
+
+impl SplitGenerationCleanup {
+    fn new(node: &mesh::Node, generation: &SplitTopologyGeneration) -> Self {
+        Self {
+            pending: Some((node.clone(), generation.clone())),
+        }
+    }
+}
+
+impl Drop for SplitGenerationCleanup {
+    fn drop(&mut self) {
+        if let Some((node, generation)) = self.pending.take()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(async move {
+                stop_split_generation(&node, &generation, generation.generation).await;
+            });
+        }
+    }
 }
 
 pub(super) async fn stop_split_generation_cleanup(
-    node: &mesh::Node,
-    cleanup: SplitGenerationCleanup,
+    mut cleanup: SplitGenerationCleanup,
     shutdown_generation: u64,
 ) {
-    stop_split_generation(node, &cleanup.generation, shutdown_generation).await;
+    if let Some((node, generation)) = &cleanup.pending {
+        stop_split_generation(node, generation, shutdown_generation).await;
+        cleanup.pending = None;
+    }
 }
 
 pub(super) fn startup_runtime_plan(
@@ -241,7 +275,9 @@ pub(super) async fn start_runtime_split_model(
         package,
         participant_snapshot,
         compact_meta,
-        kv_bytes_per_token,
+        device_tail,
+        resources,
+        local,
         planned_topology,
         stage_admissions,
         topology_locked,
@@ -277,6 +313,15 @@ pub(super) async fn start_runtime_split_model(
     );
     let ctx_size = planned_topology.context_length;
     let slots = planned_topology.slots;
+    let live_balance = spec.placement.closed_loop && !topology_locked;
+    let input_lookup_bytes = if live_balance {
+        let identity = package.clone();
+        tokio::task::spawn_blocking(move || auto_balance::input_lookup_bytes(&identity))
+            .await
+            .context("read split input embedding size")?
+    } else {
+        0
+    };
     let projector_path = spec
         .mmproj_override
         .map(Path::to_path_buf)
@@ -290,6 +335,7 @@ pub(super) async fn start_runtime_split_model(
         planned_participants,
         stages,
     )
+    .with_speed_placement(planned_topology.speed_aware)
     .with_activation_codec(loading::configured_split_activation_codec(
         spec.mesh_config,
         spec.config_model_id,
@@ -307,7 +353,7 @@ pub(super) async fn start_runtime_split_model(
         projector_path: projector_path.clone(),
         ctx_size,
         compact_meta: &compact_meta,
-        capacity_budget_bytes: spec.capacity_budget_bytes,
+        capacity_budget_bytes: local.vram_override,
         cache_type_k_override: spec.cache_type_k_override,
         cache_type_v_override: spec.cache_type_v_override,
         n_batch_override: spec.n_batch_override,
@@ -335,47 +381,35 @@ pub(super) async fn start_runtime_split_model(
         runtime_profile: spec.runtime_profile.to_string(),
         package: package.clone(),
         compact_meta: compact_meta.clone(),
+        device_tail,
         active,
         projector_path,
         ctx_size,
-        topology_resources: {
-            let dflash = split_dflash_final_stage_charge(&spec, model_ref, &package, &compact_meta);
-            SplitTopologyResourceInputs {
-                native_context_length: compact_meta.context_length,
-                kv_bytes_per_token,
-                recurrent_bytes_per_sequence_by_layer: compact_meta
-                    .recurrent_bytes_per_configured_lane_by_layer(),
-                ctx_size_override: spec.ctx_size_override,
-                parallel_override: spec.parallel_override,
-                placement: spec.placement,
-                final_stage_reserve_bytes: dflash.reserve_bytes,
-                final_stage_kv_bytes_per_token: dflash.kv_bytes_per_token,
-                pairwise_rtt: Some(participant_snapshot.pairwise_rtt.clone()),
-            }
-        },
+        topology_resources: resources,
         cache_type_k_override: spec.cache_type_k_override.map(str::to_string),
         cache_type_v_override: spec.cache_type_v_override.map(str::to_string),
         n_batch_override: spec.n_batch_override,
         n_ubatch_override: spec.n_ubatch_override,
         flash_attention_override: spec.flash_attention_override,
         openai_guardrail_policy: spec.openai_guardrail_policy.clone(),
-        capacity_budget_bytes: spec.capacity_budget_bytes,
+        local,
         pinned_gpu: spec.pinned_gpu.cloned(),
         device_override: spec.device_override.clone(),
         slots,
         skippy_telemetry: spec.skippy_telemetry.clone(),
         survey_telemetry: spec.survey_telemetry.clone(),
-        event_tx: coordinator_tx,
-        stage_loss_first_seen: None,
-        previously_unavailable_stage_nodes: Vec::new(),
         fallen_back: false,
         return_retry: spec.return_retry.clone(),
         split_started_at: tokio::time::Instant::now(),
-        auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
+        input_lookup_bytes,
+        auto_balance: live_balance.then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),
             )
         }),
+        event_tx: coordinator_tx,
+        stage_loss_first_seen: None,
+        previously_unavailable_stage_nodes: Vec::new(),
         topology_locked,
         local_source_required,
         health_interval: loading::configured_stage_lifecycle_intervals(
@@ -389,38 +423,128 @@ pub(super) async fn start_runtime_split_model(
 }
 
 struct SplitRuntimeStartPreparation {
+    device_tail: DeviceTail,
     package: skippy::SkippyPackageIdentity,
     participant_snapshot: SplitParticipantSnapshot,
     compact_meta: models::gguf::GgufCompactMeta,
-    kv_bytes_per_token: u64,
+    resources: SplitTopologyResourceInputs,
+    local: LocalStageResources,
     planned_topology: PlannedRuntimeSliceTopology,
     stage_admissions: Vec<skippy_protocol::StageAdmissionDescriptor>,
     topology_locked: bool,
 }
 
-/// See [`loading::split_dflash_final_stage_charge`].
-fn split_dflash_final_stage_charge(
+/// Cache unscaled state for every candidate context. A participant that
+/// needs the tensor layout may first join during recovery.
+#[derive(Default)]
+struct DeviceTail {
+    weights: tokio::sync::OnceCell<Vec<u64>>,
+    state: std::sync::Arc<DeviceState>,
+    draft_reserve: u64,
+}
+
+impl DeviceTail {
+    fn from_model(
+        spec: &LocalRuntimeModelStartSpec<'_>,
+        package: &skippy::SkippyPackageIdentity,
+        compact_meta: &models::gguf::GgufCompactMeta,
+        resolved: &skippy::ResolvedSkippyConfig,
+        draft: loading::SplitDFlashFinalStageCharge,
+    ) -> Result<Self> {
+        // As in split_generation_load_settings_with, an explicit startup
+        // override wins over the resolved model and publisher cache types.
+        let kv = split_kv_blocks(
+            package,
+            compact_meta,
+            spec.cache_type_k_override
+                .or(Some(&resolved.model_fit.cache_type_k)),
+            spec.cache_type_v_override
+                .or(Some(&resolved.model_fit.cache_type_v)),
+        )?;
+        Ok(Self {
+            weights: Default::default(),
+            state: std::sync::Arc::new(DeviceState {
+                kv,
+                recurrent: compact_meta
+                    .split_recurrent_bytes_per_lane_by_layer(resolved.recurrent_rollback_tokens()),
+                draft_weights: draft.draft_bytes,
+                draft_kv: draft.kv_bytes_per_token,
+            }),
+            draft_reserve: draft.reserve_bytes,
+        })
+    }
+
+    async fn apply(
+        &self,
+        package: &skippy::SkippyPackageIdentity,
+        participants: &mut [SplitParticipant],
+    ) {
+        for peer in participants.iter_mut().filter(|p| p.devices.needs_ranges()) {
+            let tail = if peer.devices.needs_tail_weights() {
+                self.weights
+                    .get_or_init(|| async {
+                        let identity = package.clone();
+                        tokio::task::spawn_blocking(move || {
+                            skippy_api::package::split_tail_bytes(&identity)
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default()
+                    })
+                    .await
+                    .as_slice()
+            } else {
+                &[]
+            };
+            peer.devices = peer.devices.with_tail(package.layer_count, tail);
+            peer.devices.set_state(self.state.clone());
+        }
+    }
+}
+
+/// Resolve the same hardware settings that stage loading will use. Reuse
+/// them for recovery even if a measurement arrives after startup.
+fn split_stage_resources(
     spec: &LocalRuntimeModelStartSpec<'_>,
     model_ref: &str,
     package: &skippy::SkippyPackageIdentity,
     compact_meta: &models::gguf::GgufCompactMeta,
-) -> loading::SplitDFlashFinalStageCharge {
-    loading::split_dflash_final_stage_charge(
+) -> Result<(LocalStageResources, DeviceTail)> {
+    let budget = local_split_budget(
+        spec.capacity_budget_bytes,
+        spec.pinned_gpu,
+        spec.node.vram_bytes(),
+    );
+    skippy::refresh_dflash_pairing_index();
+    let resolved = skippy::resolve_skippy_config_for_selector_with_publisher_defaults(
         skippy::SkippyConfigResolveRequest {
             mesh_config: spec.mesh_config,
             model_id: model_ref,
             model_path: spec.model_path,
             model_bytes: package.source_model_bytes,
-            allocatable_memory_bytes: spec
-                .capacity_budget_bytes
-                .or_else(|| spec.pinned_gpu.map(|gpu| gpu.allocatable_vram_bytes())),
+            allocatable_memory_bytes: budget,
             request_defaults: None,
             package_generation: package.generation.as_ref(),
             compact_meta: Some(compact_meta),
         },
         spec.config_model_id,
-        package,
-    )
+        package.publisher_defaults.as_ref(),
+    )?;
+    let local = LocalStageResources::for_split(
+        spec.node,
+        &resolved,
+        compact_meta,
+        budget,
+        spec.pinned_gpu,
+        spec.device_override.as_deref(),
+    )?;
+    let dflash = loading::split_dflash_final_stage_charge(&resolved, package);
+    let device_tail = DeviceTail::from_model(spec, package, compact_meta, &resolved, dflash)?;
+    Ok((
+        local.with_draft(&resolved, dflash.draft_layers),
+        device_tail,
+    ))
 }
 
 async fn prepare_split_runtime_start(
@@ -443,41 +567,42 @@ async fn prepare_split_runtime_start(
             (package, compact_meta)
         }
     };
-    let participant_snapshot = wait_for_split_participants(SplitParticipantWaitRequest {
+    let (local, device_tail) = split_stage_resources(spec, model_ref, &package, &compact_meta)?;
+    let mut participant_snapshot = wait_for_split_participants(SplitParticipantWaitRequest {
         node: spec.node,
         model_name: model_ref,
         model_ref,
         runtime_profile: spec.runtime_profile,
         package: &package,
-        local_vram_override: spec.pinned_gpu.map(|gpu| gpu.allocatable_vram_bytes()),
+        local,
         expected_membership: settled_membership,
         local_source_required,
         timeout,
     })
     .await?;
-    let kv_bytes_per_token = split_runtime_kv_bytes_per_token(
-        &package,
-        &compact_meta,
-        spec.cache_type_k_override,
-        spec.cache_type_v_override,
-    )?;
-    let dflash = split_dflash_final_stage_charge(spec, model_ref, &package, &compact_meta);
+    let (kv_bytes_per_token, kv_bytes_per_token_by_layer) =
+        split_kv_totals(device_tail.state.kv.clone(), package.layer_count)?;
+    let recurrent_bytes_per_sequence_by_layer =
+        split_block_costs(device_tail.state.recurrent.clone(), package.layer_count)?;
+    device_tail
+        .apply(&package, &mut participant_snapshot.participants)
+        .await;
     let resources = SplitTopologyResourceInputs {
         native_context_length: compact_meta.context_length,
         kv_bytes_per_token,
-        recurrent_bytes_per_sequence_by_layer: compact_meta
-            .recurrent_bytes_per_configured_lane_by_layer(),
+        kv_bytes_per_token_by_layer,
+        recurrent_bytes_per_sequence_by_layer,
         ctx_size_override: spec.ctx_size_override,
         parallel_override: spec.parallel_override,
         placement: spec.placement,
-        final_stage_reserve_bytes: dflash.reserve_bytes,
-        final_stage_kv_bytes_per_token: dflash.kv_bytes_per_token,
+        final_stage_reserve_bytes: device_tail.draft_reserve,
+        final_stage_kv_bytes_per_token: device_tail.state.draft_kv,
         pairwise_rtt: Some(participant_snapshot.pairwise_rtt.clone()),
     };
-    if dflash.reserve_bytes > 0 {
+    if device_tail.draft_reserve > 0 {
         tracing::info!(
-            bytes = dflash.reserve_bytes,
-            kv_bytes_per_token = dflash.kv_bytes_per_token,
+            bytes = device_tail.draft_reserve,
+            kv_bytes_per_token = device_tail.state.draft_kv,
             "split DFlash: the final stage also holds its draft, its context, and the target tensors it borrows"
         );
     }
@@ -504,7 +629,7 @@ async fn prepare_split_runtime_start(
             &package,
             &participant_snapshot.participants,
             &participant_snapshot.excluded,
-            resources,
+            resources.clone(),
             &locked_stages,
         )?
     } else if let Some(path) = spec.split_topology_lock {
@@ -529,7 +654,7 @@ async fn prepare_split_runtime_start(
             &package,
             &participant_snapshot.participants,
             &participant_snapshot.excluded,
-            resources,
+            resources.clone(),
             &locked_stages,
         )?
     } else {
@@ -539,7 +664,7 @@ async fn prepare_split_runtime_start(
             &package,
             &participant_snapshot.participants,
             &participant_snapshot.excluded,
-            resources,
+            resources.clone(),
             canonical_coordinator,
         )?
     };
@@ -557,10 +682,12 @@ async fn prepare_split_runtime_start(
         spec.runtime_profile,
     )?;
     Ok(SplitRuntimeStartPreparation {
+        device_tail,
         package,
         participant_snapshot,
         compact_meta,
-        kv_bytes_per_token,
+        resources,
+        local,
         planned_topology,
         stage_admissions,
         topology_locked,
@@ -638,12 +765,13 @@ fn realize_split_stage_admissions(
         .chain(resolved_package_dir.as_deref())
         .find(|path| path.join("model-package.json").is_file())
     {
-        super::stage_admission::realize_stage_admissions(
+        super::stage_admission::realize_stage_admissions_with_limits(
             package_dir,
             &ranges,
             &profiles,
             &graph_configuration_id,
             "skippy-backend:auto:v1",
+            Some(&topology.weight_limits),
         )
     } else {
         anyhow::ensure!(
@@ -651,13 +779,14 @@ fn realize_split_stage_admissions(
             "generation-11 direct-GGUF split source must be a local file: {}",
             model_path.display()
         );
-        super::stage_admission::realize_direct_gguf_stage_admissions(
+        super::stage_admission::realize_direct_gguf_stage_admissions_with_limits(
             model_ref,
             package,
             &ranges,
             &profiles,
             &graph_configuration_id,
             "skippy-backend:auto:v1",
+            Some(&topology.weight_limits),
         )
     }
     .context("realize and admit generation-11 native stage chain")
@@ -686,7 +815,7 @@ async fn elect_split_start_coordinator(
             model_ref,
             runtime_profile: spec.runtime_profile,
             package,
-            local_vram_override: spec.capacity_budget_bytes,
+            local: LocalStageResources::for_election(spec.capacity_budget_bytes),
             expected_membership: &membership.participants,
             local_source_required: true,
             timeout: Duration::from_secs(30),
@@ -723,8 +852,8 @@ fn canonical_split_coordinator(membership: &[SplitParticipant]) -> Option<iroh::
     membership
         .iter()
         .max_by(|left, right| {
-            left.vram_bytes
-                .cmp(&right.vram_bytes)
+            left.advertised_vram_bytes
+                .cmp(&right.advertised_vram_bytes)
                 .then_with(|| right.node_id.to_string().cmp(&left.node_id.to_string()))
         })
         .map(|participant| participant.node_id)

@@ -17,7 +17,7 @@ const LATE: Duration = Duration::from_secs(20);
 
 /// Stands in for the runtime loop serving the local fallback. A `Drain` is
 /// answered after `delay` by [`answer_drain`], the startup loop's own handler;
-/// `None` is a loop that cannot drain.
+/// `None` drops the acknowledgement.
 fn fake_runtime_loop(
     mut events: tokio::sync::mpsc::Receiver<SplitCoordinatorEvent>,
     lifecycle: Lifecycle,
@@ -29,11 +29,10 @@ fn fake_runtime_loop(
                 panic!("only a drain is expected");
             };
             let Some(delay) = delay else {
-                let _ = event.ack.send(None);
                 continue;
             };
             tokio::time::sleep(delay).await;
-            answer_drain(&lifecycle, event).await;
+            answer_drain(&lifecycle, event);
         }
     })
 }
@@ -80,16 +79,27 @@ async fn a_return_to_split_waits_for_in_flight_local_requests() {
         .await
         .expect("drain ends once the request completes")
         .unwrap();
-    assert!(matches!(outcome, DrainOutcome::Drained { .. }));
+    assert!(outcome.is_some());
 }
 
-/// A loop that refuses to drain is not admitting requests; the return goes
-/// ahead as already checked, without the recheck, which would never end here.
 #[tokio::test(start_paused = true)]
-async fn a_refused_drain_does_not_hold_the_return() {
+async fn a_missing_acknowledgement_cannot_authorize_a_return() {
     let (event_tx, event_rx) = tokio::sync::mpsc::channel(4);
     let _runtime = fake_runtime_loop(event_rx, serving_lifecycle(), None);
-    assert!(drain_then(&event_tx, std::future::pending()).await);
+    assert!(!drain_then(&event_tx, async { true }).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_return_cannot_take_over_an_explicit_unload() {
+    let lifecycle = serving_lifecycle();
+    lifecycle.lock().await.mark_draining_force().unwrap();
+    let (event_tx, event_rx) = tokio::sync::mpsc::channel(1);
+    let _runtime = fake_runtime_loop(event_rx, lifecycle.clone(), IMMEDIATE);
+    assert!(!drain_then(&event_tx, async { true }).await);
+    assert_eq!(
+        lifecycle.lock().await.state(),
+        InstanceLifecycleState::Draining
+    );
 }
 
 /// Peers change while a request finishes on the drained local model, so the
@@ -245,5 +255,26 @@ async fn a_request_that_outlived_the_drain_still_holds_the_next_one() {
         .await
         .expect("the second drain ends once the request completes")
         .unwrap();
-    assert!(matches!(outcome, DrainOutcome::Drained { .. }));
+    assert!(outcome.is_some());
+}
+
+#[tokio::test]
+async fn an_unload_during_the_return_recheck_keeps_control_of_admission() {
+    for viable in [false, true] {
+        let lifecycle = serving_lifecycle();
+        let (event_tx, event_rx) = tokio::sync::mpsc::channel(1);
+        let runtime = fake_runtime_loop(event_rx, lifecycle.clone(), IMMEDIATE);
+        let go_ahead = drain_then(&event_tx, async {
+            lifecycle.lock().await.mark_draining_force().unwrap();
+            viable
+        })
+        .await;
+        assert!(!go_ahead);
+        assert_eq!(
+            lifecycle.lock().await.state(),
+            InstanceLifecycleState::Draining
+        );
+        drop(event_tx);
+        runtime.await.unwrap();
+    }
 }

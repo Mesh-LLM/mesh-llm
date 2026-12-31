@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::mesh::Node;
+use crate::runtime::instance_lifecycle::{InstanceLifecycleRecord, InstanceLifecycleState};
 
 const MODEL: &str = "test/model";
 const FIRST_STAY: Duration = Duration::from_secs(5 * 60);
@@ -38,6 +39,7 @@ fn split_on(
         topology_resources: SplitTopologyResourceInputs {
             native_context_length: 65_536,
             kv_bytes_per_token: 64 * 1024,
+            kv_bytes_per_token_by_layer: Vec::new(),
             recurrent_bytes_per_sequence_by_layer: Vec::new(),
             ctx_size_override: None,
             parallel_override: None,
@@ -54,7 +56,9 @@ fn split_on(
         openai_guardrail_policy: openai_guardrail_policy_handle(
             skippy_inference_api::GuardrailMode::Disabled,
         ),
-        capacity_budget_bytes: None,
+        local: Default::default(),
+        device_tail: Default::default(),
+        input_lookup_bytes: 0,
         pinned_gpu: None,
         device_override: None,
         slots: 1,
@@ -104,7 +108,10 @@ fn runtime_loop(
                     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
                 }
                 SplitCoordinatorEvent::Drain(event) => {
-                    let _ = event.ack.send(None);
+                    let lifecycle = Arc::new(tokio::sync::Mutex::new(
+                        InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 32),
+                    ));
+                    answer_drain(&lifecycle, event);
                 }
                 SplitCoordinatorEvent::ReturnToSplit(event) => {
                     relaunches += 1;
@@ -184,7 +191,7 @@ async fn a_closer_peer_a_relaunch_would_take_keeps_the_local_model() {
         let mut back = snapshot(&node, 2);
         back.participants = vec![SplitParticipant::new(node.id(), 24_000_000_000, None)];
         for (peer, rtt) in peers {
-            back.participants.push(*peer);
+            back.participants.push(peer.clone());
             back.pairwise_rtt
                 .insert(&node.id().to_string(), &peer.node_id.to_string(), *rtt);
         }
@@ -230,10 +237,14 @@ fn a_return_that_would_elect_another_coordinator_keeps_the_local_model() {
     let back = SplitParticipant::new(make_id(2), 24_000_000_000, None);
     let refuses_downloads = SplitParticipant::new(make_id(3), 48_000_000_000, None);
 
-    assert_eq!(split_elects_another(local.node_id, &[local, back]), None);
+    assert_eq!(
+        split_elects_another(local.node_id, &[local.clone(), back.clone()]),
+        None
+    );
+    let larger_id = refuses_downloads.node_id;
     assert_eq!(
         split_elects_another(local.node_id, &[local, back, refuses_downloads]),
-        Some(refuses_downloads.node_id)
+        Some(larger_id)
     );
 }
 
@@ -250,8 +261,11 @@ fn a_larger_node_with_another_copy_of_the_model_does_not_hold_the_return() {
             node_id: larger.node_id,
             reason,
         }];
-        let electorate =
-            relaunch_electorate(vec![local, back, larger], &excluded, local_source_required);
+        let electorate = relaunch_electorate(
+            vec![local.clone(), back.clone(), larger.clone()],
+            &excluded,
+            local_source_required,
+        );
         split_elects_another(local.node_id, &electorate)
     };
 

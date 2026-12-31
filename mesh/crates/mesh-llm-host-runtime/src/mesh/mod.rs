@@ -144,6 +144,7 @@ use operational_logging::{
 };
 use owner_control::*;
 use owner_lifecycle_cache::*;
+pub(crate) use peer_state::current_gpu_bandwidth;
 use peer_state::*;
 #[cfg(test)]
 use plugin_mesh::*;

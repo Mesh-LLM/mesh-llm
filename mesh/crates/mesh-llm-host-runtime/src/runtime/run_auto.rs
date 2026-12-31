@@ -1,3 +1,5 @@
+mod worker_device;
+
 use super::config_state::ConfigState;
 use super::console_reservation::ConsoleReservation;
 use super::daemon_startup::{check_mode_conflicts, resolve_effective_mode};
@@ -559,17 +561,6 @@ pub(super) fn node_display_name(options: &RuntimeOptions, node: &mesh::Node) -> 
         .unwrap_or_else(|| node.id().fmt_short().to_string())
 }
 
-pub(super) async fn store_benchmark_metrics(
-    mem_arc: std::sync::Arc<tokio::sync::Mutex<Option<Vec<f64>>>>,
-    fp32_arc: std::sync::Arc<tokio::sync::Mutex<Option<Vec<f64>>>>,
-    fp16_arc: std::sync::Arc<tokio::sync::Mutex<Option<Vec<f64>>>>,
-    result: Option<&benchmark::BenchmarkResult>,
-) {
-    *mem_arc.lock().await = result.map(|r| r.mem_bandwidth_gbps.clone());
-    *fp32_arc.lock().await = result.and_then(|r| r.compute_tflops_fp32.clone());
-    *fp16_arc.lock().await = result.and_then(|r| r.compute_tflops_fp16.clone());
-}
-
 /// Install the model-intent channel on `node` and return the receiver the
 /// runtime control loop drains.
 async fn install_run_auto_model_intent_channel(
@@ -660,9 +651,6 @@ fn raise_open_file_limit() {
 }
 
 pub(super) fn spawn_node_benchmark_task(node: &mesh::Node, bin_dir: &Path) {
-    let mem_arc = node.gpu_mem_bandwidth_gbps.clone();
-    let compute_fp32_arc = node.gpu_compute_tflops_fp32.clone();
-    let compute_fp16_arc = node.gpu_compute_tflops_fp16.clone();
     let bin_dir_clone = bin_dir.to_path_buf();
     let node_bench = node.clone();
     tokio::spawn(async move {
@@ -718,13 +706,7 @@ pub(super) fn spawn_node_benchmark_task(node: &mesh::Node, bin_dir: &Path) {
                 }
             }
         }
-        store_benchmark_metrics(
-            mem_arc.clone(),
-            compute_fp32_arc.clone(),
-            compute_fp16_arc.clone(),
-            result.as_ref(),
-        )
-        .await;
+        *node_bench.gpu_benchmark.lock().await = result;
         node_bench.regossip().await;
     });
 }
@@ -789,6 +771,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
     node.set_stage_control_handle(skippy::spawn_stage_control_with_sessions(
         skippy_telemetry_options(options),
         session_plugin.map(|name| mesh::stage_sessions::SessionRegistry::new(node.id(), name)),
+        worker_device::thread_tuning(config),
     ))
     .await;
     node.set_display_name(node_display_name(options, &node))
@@ -1042,10 +1025,15 @@ pub(super) async fn build_run_auto_node_setup(
     let lan_bootstrap_tasks = spawn_mdns_reverse_dial(options, &node);
 
     if !is_client && skippy_runtime::native_runtime_loaded() {
-        spawn_node_benchmark_task(&node, bin_dir);
+        // An all-device benchmark would touch devices the operator excluded
+        // and advertise a bandwidth the pinned worker cannot deliver.
+        if worker_device::benchmark_matches_selection(
+            node.stage_device.as_ref(),
+            node.gpu_vram.as_deref(),
+        ) {
+            spawn_node_benchmark_task(&node, bin_dir);
+        }
         raise_open_file_limit();
-    } else {
-        tracing::debug!("client node — skipping memory bandwidth benchmark");
     }
 
     Ok(AutoRuntimeNodeSetup {

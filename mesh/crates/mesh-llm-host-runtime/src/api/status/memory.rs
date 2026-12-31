@@ -48,6 +48,7 @@ mod tests {
             total_bytes: 12_000_000_000,
             reserved_bytes: 500_000_000,
             platform_reserve_bytes: 0,
+            worker_device_pinned: false,
             configured_reserve_bytes: 2_000_000_000,
             usable_bytes: 9_500_000_000,
             system_ram_bytes: None,

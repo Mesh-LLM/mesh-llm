@@ -244,7 +244,10 @@ fn peer_info_announcement_adapter_preserves_legacy_hardware_fields() {
     peer.hostname = Some("worker-01".to_string());
     peer.is_soc = Some(false);
     peer.gpu_vram = Some("51539607552".to_string());
-    peer.gpu_mem_bandwidth_gbps = Some("1948.70".to_string());
+    peer.gpu_mem_bandwidth_gbps = Some(mesh_llm_membership::peer_state::AdvertisedGpuBandwidth {
+        csv: "1948.70".to_string(),
+        measured_at_unix_secs: None,
+    });
 
     let ann = mesh_llm_membership::announcements::announcement_from_peer(&peer);
     let proto = local_ann_to_proto_ann(&ann);
@@ -257,7 +260,8 @@ fn peer_info_announcement_adapter_preserves_legacy_hardware_fields() {
     assert_eq!(decoded.hostname.as_deref(), Some("worker-01"));
     assert_eq!(decoded.is_soc, Some(false));
     assert_eq!(decoded.gpu_vram.as_deref(), Some("51539607552"));
-    assert_eq!(decoded.gpu_mem_bandwidth_gbps.as_deref(), Some("1948.70"));
+    assert_eq!(decoded.gpu_mem_bandwidth_gbps, peer.gpu_mem_bandwidth_gbps);
+    assert!(crate::mesh::current_gpu_bandwidth(&peer).is_none());
 }
 
 #[tokio::test]
@@ -269,7 +273,17 @@ async fn local_announcement_uses_enumerate_host_for_host_fields_only() {
     node.hostname = Some("carrack".to_string());
     node.is_soc = Some(true);
     node.gpu_vram = Some("34359738368".to_string());
-    *node.gpu_mem_bandwidth_gbps.lock().await = Some(vec![1792.0]);
+    let measured = crate::mesh::current_time_unix_ms() / 1_000;
+    *node.gpu_benchmark.lock().await = Some(crate::system::benchmark::BenchmarkResult {
+        timestamp_secs: measured,
+        mem_bandwidth_gbps: vec![1792.0],
+        compute_tflops_fp32: None,
+        compute_tflops_fp16: None,
+    });
+    let expected = Some(mesh_llm_membership::peer_state::AdvertisedGpuBandwidth {
+        csv: "1792.00".to_string(),
+        measured_at_unix_secs: Some(measured),
+    });
 
     node.enumerate_host = false;
     let private_ann = node.build_local_announcement(node.snapshot_local_announcement_data().await);
@@ -277,10 +291,7 @@ async fn local_announcement_uses_enumerate_host_for_host_fields_only() {
     assert_eq!(private_ann.hostname, None);
     assert_eq!(private_ann.gpu_vram, None);
     assert_eq!(private_ann.is_soc, Some(true));
-    assert_eq!(
-        private_ann.gpu_mem_bandwidth_gbps.as_deref(),
-        Some("1792.00")
-    );
+    assert_eq!(private_ann.gpu_mem_bandwidth_gbps, expected);
 
     node.enumerate_host = true;
     let public_ann = node.build_local_announcement(node.snapshot_local_announcement_data().await);
@@ -288,10 +299,75 @@ async fn local_announcement_uses_enumerate_host_for_host_fields_only() {
     assert_eq!(public_ann.hostname.as_deref(), Some("carrack"));
     assert_eq!(public_ann.gpu_vram.as_deref(), Some("34359738368"));
     assert_eq!(public_ann.is_soc, Some(true));
-    assert_eq!(
-        public_ann.gpu_mem_bandwidth_gbps.as_deref(),
-        Some("1792.00")
+    assert_eq!(public_ann.gpu_mem_bandwidth_gbps, expected);
+
+    node.gpu_benchmark
+        .lock()
+        .await
+        .as_mut()
+        .unwrap()
+        .timestamp_secs = measured - 30 * 24 * 60 * 60;
+    let expired_ann = node.build_local_announcement(node.snapshot_local_announcement_data().await);
+    assert!(expired_ann.gpu_mem_bandwidth_gbps.is_none());
+    assert!(
+        local_ann_to_proto_ann(&expired_ann)
+            .hardware
+            .unwrap()
+            .gpu_benchmark_unix_secs
+            .is_none()
     );
+}
+
+#[test]
+fn direct_contact_cannot_renew_an_expired_bandwidth_sample() {
+    use mesh_llm_membership::announcements::{
+        announcement_from_peer, apply_transitive_ann, update_existing_direct_peer,
+    };
+    use mesh_llm_membership::peer_state::AdvertisedGpuBandwidth;
+
+    let mut peer = make_test_peer_info(make_test_endpoint_id(0xBE));
+    let now = crate::mesh::current_time_unix_ms();
+    let sample = |measured_at_unix_secs| {
+        Some(AdvertisedGpuBandwidth {
+            csv: "52.50".to_string(),
+            measured_at_unix_secs,
+        })
+    };
+    let mut direct = announcement_from_peer(&peer);
+    direct.gpu_mem_bandwidth_gbps = sample(Some(now / 1_000));
+    let relayed = direct.clone();
+    let refresh = |peer: &mut PeerInfo, ann: &super::PeerAnnouncement| {
+        update_existing_direct_peer(
+            peer,
+            ann.addr.clone(),
+            ann,
+            OwnershipSummary::default(),
+            std::time::Instant::now(),
+        );
+    };
+    refresh(&mut peer, &direct);
+    assert_eq!(current_gpu_bandwidth(&peer), Some("52.50"));
+
+    for timestamp in [
+        None,
+        Some(0),
+        Some(now / 1_000 - 30 * 24 * 60 * 60),
+        Some(u64::MAX),
+    ] {
+        direct.gpu_mem_bandwidth_gbps = sample(timestamp);
+        refresh(&mut peer, &direct);
+        assert_eq!(current_gpu_bandwidth(&peer), None);
+    }
+    direct.gpu_mem_bandwidth_gbps = None;
+    refresh(&mut peer, &direct);
+    apply_transitive_ann(
+        &mut peer,
+        &relayed.addr,
+        &relayed,
+        make_test_endpoint_id(0xBF),
+        now,
+    );
+    assert!(peer.gpu_mem_bandwidth_gbps.is_none());
 }
 
 fn make_valid_gossip_frame() -> GossipFrame {

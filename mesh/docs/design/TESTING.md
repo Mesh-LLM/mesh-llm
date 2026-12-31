@@ -382,7 +382,17 @@ mesh-llm serve \
   shared artifacts and layer files assigned to its stage. This one is public
   and pinned to a revision, so neither node needs Hugging Face credentials.
 - Embedded runtime assigns participating stage routes
-- Stage placement is proportional to available VRAM (e.g. `0.67,0.33`)
+- Check each stage against its memory cap. With valid rates on all nodes,
+  the default optimises single-request decode time across feasible placements.
+- With two parallel requests and three available hosts, compare the selected
+  cut with both legal two-host and three-host alternatives. Hold the strategy,
+  final-stage batching, draft settings and prompts fixed across locked runs.
+  Record first-token latency, single-stream decode, aggregate throughput,
+  per-stage busy counters and memory peaks for each device. A lock suppresses
+  live rebalancing, so repeat with automatic placement as well.
+- On a worker with multiple GPUs, check that a layer fits the card it lands
+  on. Repeat with a CPU prefix and a device pin. With `--no-enumerate-host`,
+  check the coordinator's stage replies for device details, including errors.
 - If `--max-vram` is too low, the coordinator keeps retrying and logs
   `split_capacity_shortfall` with the memory estimate. In lab testing (both
   nodes on one 12 GB GPU), `2` GB per node was too low for this package at the
@@ -995,6 +1005,31 @@ is never reported as complete, the coordinator can answer again locally, and
 a new request succeeds across both nodes after the worker returns. This
 checks CPU behavior on one machine. Qualify GPU backends and physical networks
 separately.
+
+#### Comparing split placements
+
+1. Build the base and candidate with the same profile and native runtime.
+   Record both SHAs, model SHA-256, device identities, ordered bandwidth
+   measurements, context, lanes, memory caps, speculation and network RTTs.
+   Keep these fixed across runs. Force a split and verify the same coordinator.
+2. Start with a slow, high-capacity coordinator and a faster, smaller worker.
+   Add a slower worker with more memory to exercise node selection. Capture
+   the ordered node IDs, half-open layer ranges and fallback reason at startup.
+   Verify every layer is covered once and each stage fits its own budget.
+3. Warm up, then alternate builds for at least five matched samples per
+   workload. Use identical prompts and generated token counts. Record time
+   to first token, decode tokens per second after the first token, and
+   per-stage busy time divided by steps over the same window. Report prefill
+   separately when the counters allow it. Repeat with concurrent streams
+   under `--strategy throughput` and measure aggregate output per wall second.
+4. Remove the measurement from an unused worker, then from the coordinator.
+   Check that the first run keeps the measured cut at the same workload and
+   network target, and the second reports a capacity fallback. Match
+   `missing_speed_nodes` to the short IDs of the selected owners without
+   rates in `stages`. Check that the spare is absent. Repeat with a restrictive
+   `--max-vram` and an explicit cut. Check the override log. Report
+   variance, failures and actual selected cuts. Multiple processes sharing
+   one GPU only test integration and cannot validate heterogeneous scaling.
 
 ### 15. Passive client on one machine
 

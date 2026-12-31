@@ -39,6 +39,7 @@ mod split_coverage {
 
         include!("announcement_unique.rs");
         include!("control_plane_unique.rs");
+        include!("stage_device_privacy.rs");
         include!("stage_control.rs");
         include!("stage_peers.rs");
     }

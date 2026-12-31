@@ -1,3 +1,4 @@
+use super::local_package::decode_speed::LocalStageResources;
 use super::local_package::{
     SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipant, SplitParticipantSnapshot,
     collect_split_participant_membership, collect_split_participants,
@@ -178,7 +179,7 @@ struct SplitEligibilityWait<'a> {
     model_ref: &'a str,
     runtime_profile: &'a str,
     package: &'a skippy::SkippyPackageIdentity,
-    local_vram_override: Option<u64>,
+    local: LocalStageResources,
     local_source_required: bool,
     expected_node_ids: Vec<String>,
     deadline: tokio::time::Instant,
@@ -207,7 +208,7 @@ impl<'a> SplitEligibilityWait<'a> {
             self.model_ref,
             self.runtime_profile,
             self.package,
-            self.local_vram_override,
+            self.local,
             self.local_source_required,
         )
         .await
@@ -272,7 +273,7 @@ pub(super) struct SplitParticipantWaitRequest<'a> {
     pub(super) model_ref: &'a str,
     pub(super) runtime_profile: &'a str,
     pub(super) package: &'a skippy::SkippyPackageIdentity,
-    pub(super) local_vram_override: Option<u64>,
+    pub(super) local: LocalStageResources,
     pub(super) expected_membership: &'a [SplitParticipant],
     pub(super) local_source_required: bool,
     pub(super) timeout: Duration,
@@ -287,7 +288,7 @@ pub(super) async fn wait_for_split_participants(
         model_ref: request.model_ref,
         runtime_profile: request.runtime_profile,
         package: request.package,
-        local_vram_override: request.local_vram_override,
+        local: request.local,
         local_source_required: request.local_source_required,
         expected_node_ids: split_membership_node_ids(request.expected_membership),
         deadline: tokio::time::Instant::now() + request.timeout,
@@ -371,7 +372,7 @@ mod tests {
         let mut barrier = SplitMembershipSettleBarrier::default();
         assert!(!barrier.observe(&participants, start));
 
-        participants[0] = participants[0].with_package_signals(
+        participants[0] = participants[0].clone().with_package_signals(
             SplitParticipantPackageSignal {
                 cached_slice_bytes: 10_000,
                 missing_artifact_bytes: 90_000,
@@ -380,7 +381,7 @@ mod tests {
             Some(80),
             true,
         );
-        participants[1] = participants[1].with_package_signals(
+        participants[1] = participants[1].clone().with_package_signals(
             SplitParticipantPackageSignal {
                 cached_slice_bytes: 100_000,
                 missing_artifact_bytes: 0,

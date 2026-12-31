@@ -97,7 +97,8 @@ impl Node {
             identity,
             local_stream_mode,
         } = spec;
-        let startup = node_startup_key(identity.as_ref(), &role).await?;
+        let identity = identity.as_ref();
+        let startup = node_startup_key(identity, &role).await?;
         let secret_key = startup.key;
         let config_state_init = match memory_config_state {
             Some(state) => *state,
@@ -115,8 +116,9 @@ impl Node {
         super::startup::end_if_stopping(&endpoint).await?;
         let config = config_state_init.config();
         let reload = identity.is_none() && !config_state_init.is_in_memory();
-        let hardware = hardware_for_identity(config, &role, max_vram_gb, identity.as_ref());
-        let state_dir = identity.as_ref().map(|id| id.state_dir.as_path());
+        let device = stage_device.as_ref();
+        let hardware = hardware_for_identity(config, &role, max_vram_gb, identity, device);
+        let state_dir = identity.map(|id| id.state_dir.as_path());
         let owner_runtime = init_owner_runtime(
             owner_config.as_ref(),
             endpoint.id(),
@@ -174,7 +176,7 @@ impl Node {
             requirement_mesh_state: Arc::new(Mutex::new(None)),
             adopted_membership_file: state_dir.map(|dir| dir.join("adopted_membership.json")),
             identity_state_dir: state_dir.map(std::path::Path::to_path_buf),
-            receipt_evidence_dir: receipt_evidence_dir(identity.as_ref()),
+            receipt_evidence_dir: receipt_evidence_dir(identity),
             full_model_only: identity.is_some(),
             mesh_id: Arc::new(Mutex::new(None)),
             mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
@@ -237,12 +239,10 @@ impl Node {
             gpu_vram: hardware.gpu_vram,
             gpu_reserved_bytes: hardware.gpu_reserved_bytes,
             advertised_memory: hardware.memory,
-            gpu_mem_bandwidth_gbps: Arc::new(tokio::sync::Mutex::new(None)),
-            gpu_compute_tflops_fp32: Arc::new(tokio::sync::Mutex::new(None)),
-            gpu_compute_tflops_fp16: Arc::new(tokio::sync::Mutex::new(None)),
+            gpu_benchmark: Arc::default(),
             config_state: Arc::new(tokio::sync::Mutex::new(config_state_init)),
             live_request_defaults,
-            peer_blocks: identity.as_ref().map_or_else(
+            peer_blocks: identity.map_or_else(
                 crate::network::peer_blocks::PeerBlocks::for_this_node,
                 |identity| crate::network::peer_blocks::PeerBlocks::load(&identity.state_dir),
             ),
@@ -344,8 +344,11 @@ fn hardware_for_identity(
     role: &NodeRole,
     max_vram_gb: Option<f64>,
     identity: Option<&ScopedNodeIdentity>,
+    stage_device: Option<&skippy_protocol::StageDevice>,
 ) -> NodeHardwareSnapshot {
-    let mut hardware = advertised_hardware_for_start(config, role, max_vram_gb);
+    let cpu_stage = stage_device.is_some_and(|device| device.backend_device == "CPU");
+    let mut hardware = advertised_hardware_for_start(config, role, max_vram_gb, cpu_stage);
+    hardware.memory.worker_device_pinned = stage_device.is_some();
     if identity.is_some() {
         hardware.vram_bytes = 0;
         hardware.local_runtime_capacity_bytes = 0;

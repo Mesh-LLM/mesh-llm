@@ -297,6 +297,20 @@ impl ResolvedSkippyConfig {
         Ok(stage_config)
     }
 
+    /// Native rollback depth shared by stage admission and runtime creation.
+    pub fn recurrent_rollback_tokens(&self) -> u32 {
+        let speculative = &self.speculative;
+        let window = speculative.draft_max_tokens as usize;
+        speculative.decode.recurrent_rollback_tokens(
+            speculative.native_mtp_enabled.then_some(window),
+            speculative
+                .draft_model_path
+                .as_ref()
+                .filter(|_| !speculative.native_mtp_enabled)
+                .map(|_| window),
+        )
+    }
+
     pub fn to_embedded_runtime_options(
         &self,
         telemetry: &SkippyTelemetryOptions,
@@ -316,16 +330,7 @@ impl ResolvedSkippyConfig {
         } else {
             MtpSource::Disabled
         };
-        options.recurrent_rollback_tokens = self.speculative.decode.recurrent_rollback_tokens(
-            self.speculative
-                .native_mtp_enabled
-                .then_some(self.speculative.draft_max_tokens as usize),
-            self.speculative
-                .draft_model_path
-                .as_ref()
-                .filter(|_| !self.speculative.native_mtp_enabled)
-                .map(|_| self.speculative.draft_max_tokens as usize),
-        );
+        options.recurrent_rollback_tokens = self.recurrent_rollback_tokens();
         options.metrics_otlp_grpc = telemetry.metrics_otlp_grpc.clone();
         options.telemetry_queue_capacity = telemetry.queue_capacity;
         options.telemetry_level = telemetry.level;

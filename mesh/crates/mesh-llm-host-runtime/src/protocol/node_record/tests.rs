@@ -186,6 +186,65 @@ fn record_round_trip_keeps_what_the_node_asserts_about_itself() {
 }
 
 #[test]
+fn signed_benchmark_time_survives_an_older_record_reader() {
+    use mesh_llm_membership::peer_state::AdvertisedGpuBandwidth;
+    use mesh_llm_membership::signed_record::{NODE_RECORD, VerifiedRecord};
+    use prost::Message;
+
+    #[derive(Clone, PartialEq, Message)]
+    struct LegacyHardware {
+        #[prost(message, repeated, tag = "3")]
+        gpus: Vec<wire::GpuInfo>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct LegacyRecord {
+        #[prost(message, optional, tag = "5")]
+        hardware: Option<LegacyHardware>,
+    }
+
+    let mut original = decoded_host_announcement(0x41);
+    original.memory = Some(crate::mesh::AdvertisedMemory {
+        worker_device_pinned: true,
+        ..Default::default()
+    });
+    original.gpu_mem_bandwidth_gbps = Some(AdvertisedGpuBandwidth {
+        csv: "42.00".into(),
+        measured_at_unix_secs: Some(1_700_000_000),
+    });
+    let record = node_record_from_wire_ann(&local_ann_to_proto_ann(&original), &original.addr);
+    let key = ed25519_dalek::SigningKey::from_bytes(&[0x41; 32]);
+    let signed = VerifiedRecord::sign(
+        NODE_RECORD,
+        &key,
+        1,
+        1_700_000_001_000,
+        &record.encode_to_vec(),
+    );
+    let verified =
+        VerifiedRecord::verify(NODE_RECORD, signed.signed_bytes(), signed.signature()).unwrap();
+
+    // A relay verifies and forwards the original signed bytes even when its
+    // local projection lacks the new optional field.
+    let legacy = LegacyRecord::decode(verified.body()).unwrap();
+    assert_eq!(
+        legacy.hardware.unwrap().gpus[0]
+            .mem_bandwidth_gbps
+            .as_deref(),
+        Some("42.00")
+    );
+    let forwarded =
+        VerifiedRecord::verify(NODE_RECORD, verified.signed_bytes(), verified.signature()).unwrap();
+    let decoded = wire::NodeRecord::decode(forwarded.body()).unwrap();
+    let (_, restored) = node_record_to_local(forwarded.endpoint_id(), &decoded, None).unwrap();
+    assert_eq!(
+        restored.gpu_mem_bandwidth_gbps,
+        original.gpu_mem_bandwidth_gbps
+    );
+    assert_eq!(restored.memory, original.memory);
+}
+
+#[test]
 fn record_leaves_out_hop_measurements_and_short_lived_data() {
     let original = decoded_host_announcement(0x42);
     assert!(!original.model_demand.is_empty());

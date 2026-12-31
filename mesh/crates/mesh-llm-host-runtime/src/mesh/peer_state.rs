@@ -9,6 +9,16 @@ pub use mesh_llm_membership::peer_state::{
     PeerAnnouncement, PeerInfo, PropagatedLatencyObservation,
 };
 
+/// A fresh heartbeat does not establish the age of a cached benchmark.
+pub(crate) fn current_gpu_bandwidth(peer: &PeerInfo) -> Option<&str> {
+    let rates = peer.gpu_mem_bandwidth_gbps.as_ref()?;
+    crate::system::benchmark::measurement_is_current(
+        rates.measured_at_unix_secs?,
+        current_time_unix_ms() / 1_000,
+    )
+    .then_some(rates.csv.as_str())
+}
+
 /// Inside a private request, keep only the peers its scope admits.
 fn retain_private_scoped(peers: &mut Vec<PeerInfo>) {
     if let Some(scope) = super::private_scope::current_private_scope() {

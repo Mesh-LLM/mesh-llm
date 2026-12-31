@@ -938,9 +938,24 @@ pub(crate) fn stage_status_from_load(
 
 pub(super) fn stage_control_response_to_proto(
     response: crate::inference::skippy::StageControlResponse,
+    enumerate_host: bool,
 ) -> skippy_stage_proto::StageControlResponse {
+    use crate::inference::skippy::StageStatusSnapshot;
     use skippy_stage_proto::stage_control_response::Response;
 
+    // Preserve the actual device in the worker's local status. Both ready
+    // replies and later status queries cross the same privacy boundary.
+    let peer_status = |mut status: StageStatusSnapshot| {
+        if !enumerate_host {
+            status.selected_device = None;
+            // A live status carries server.last_error even on an unpinned
+            // worker. It has no protocol-level guarantee of safe content.
+            status.error = status
+                .error
+                .map(|_| "stage error (see worker log)".to_string());
+        }
+        stage_status_to_proto(status)
+    };
     let response = match response {
         crate::inference::skippy::StageControlResponse::ClaimAccepted(accepted) => {
             Response::CoordinatorClaimAccepted(skippy_stage_proto::CoordinatorClaimAccepted {
@@ -950,15 +965,18 @@ pub(super) fn stage_control_response_to_proto(
             })
         }
         crate::inference::skippy::StageControlResponse::Ready(ready) => {
+            // Execution errors are sanitized where they are distinguished
+            // from protocol rejections. Keep e.g. session and fencing errors
+            // actionable, even when a rejected stop names a pinned stage.
             Response::StageReady(skippy_stage_proto::StageReady {
                 accepted: ready.accepted,
-                status: Some(stage_status_to_proto(ready.status)),
+                status: Some(peer_status(ready.status)),
                 error: ready.error,
             })
         }
         crate::inference::skippy::StageControlResponse::Status(statuses) => {
             Response::StageStatuses(skippy_stage_proto::StageStatusList {
-                statuses: statuses.into_iter().map(stage_status_to_proto).collect(),
+                statuses: statuses.into_iter().map(peer_status).collect(),
             })
         }
         crate::inference::skippy::StageControlResponse::Inventory(inventory) => {

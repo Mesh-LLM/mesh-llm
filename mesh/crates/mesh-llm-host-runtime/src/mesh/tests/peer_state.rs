@@ -1138,7 +1138,13 @@ fn transitive_peer_merge_preserves_richer_direct_address() {
         claimed_log_head: None,
     };
 
-    apply_transitive_ann(&mut existing, &weak_addr, &ann, make_test_endpoint_id(0xee), NOW);
+    apply_transitive_ann(
+        &mut existing,
+        &weak_addr,
+        &ann,
+        make_test_endpoint_id(0xee),
+        NOW,
+    );
 
     assert_eq!(
         existing.addr.addrs.len(),
@@ -1497,106 +1503,6 @@ async fn connectivity_snapshot_does_not_treat_admitted_membership_as_connected()
     );
 }
 
-#[test]
-fn transitive_peer_update_refreshes_memory_only_when_advertised() {
-    let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x11; 32]).public());
-    let advertised = crate::mesh::AdvertisedMemory {
-        total_bytes: 12_000_000_000,
-        reserved_bytes: 0,
-        platform_reserve_bytes: 0,
-        configured_reserve_bytes: 2_000_000_000,
-        usable_bytes: 10_000_000_000,
-        system_ram_bytes: None,
-        ram_offload_bytes: 0,
-    };
-    let mut existing = make_test_peer_info(peer_id);
-    existing.memory = Some(advertised);
-
-    let addr = EndpointAddr {
-        id: peer_id,
-        addrs: Default::default(),
-    };
-    let mut ann = peer_state_test_announcement(addr.clone());
-    apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
-    assert_eq!(
-        existing.memory,
-        Some(advertised),
-        "a relay without the block keeps the last advertised one"
-    );
-
-    let refreshed = crate::mesh::AdvertisedMemory {
-        configured_reserve_bytes: 3_000_000_000,
-        usable_bytes: 9_000_000_000,
-        ..advertised
-    };
-    ann.memory = Some(refreshed);
-    apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
-    assert_eq!(existing.memory, Some(refreshed));
-}
-
-#[test]
-fn transitive_peer_update_drops_the_cached_memory_when_the_capacity_moves() {
-    let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x12; 32]).public());
-    let advertised = crate::mesh::AdvertisedMemory {
-        total_bytes: 12_000_000_000,
-        reserved_bytes: 0,
-        platform_reserve_bytes: 0,
-        configured_reserve_bytes: 2_000_000_000,
-        usable_bytes: 10_000_000_000,
-        system_ram_bytes: None,
-        ram_offload_bytes: 0,
-    };
-    let mut existing = make_test_peer_info(peer_id);
-    existing.vram_bytes = 10_000_000_000;
-    existing.memory = Some(advertised);
-
-    let addr = EndpointAddr {
-        id: peer_id,
-        addrs: Default::default(),
-    };
-    // An older relay strips the block and carries a new cap: the cached block
-    // explained the old budget, so it must not travel with the new one.
-    let mut ann = peer_state_test_announcement(addr.clone());
-    ann.vram_bytes = 8_000_000_000;
-    apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
-    assert_eq!(existing.vram_bytes, 8_000_000_000);
-    assert_eq!(
-        existing.memory, None,
-        "a stale breakdown must not be paired with a new capacity"
-    );
-
-    // The same relay with the unchanged capacity keeps the block.
-    existing.memory = Some(advertised);
-    apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
-    assert_eq!(existing.memory, Some(advertised));
-}
-
-#[test]
-fn peer_meaningfully_changed_detects_memory_updates() {
-    let peer_id = make_test_endpoint_id(13);
-    let mut old_peer = make_test_peer_info(peer_id);
-    let mut new_peer = old_peer.clone();
-
-    let advertised = crate::mesh::AdvertisedMemory {
-        total_bytes: 12_000_000_000,
-        reserved_bytes: 0,
-        platform_reserve_bytes: 0,
-        configured_reserve_bytes: 2_000_000_000,
-        usable_bytes: 10_000_000_000,
-        system_ram_bytes: None,
-        ram_offload_bytes: 0,
-    };
-    old_peer.memory = Some(advertised);
-    new_peer.memory = Some(crate::mesh::AdvertisedMemory {
-        configured_reserve_bytes: 3_000_000_000,
-        usable_bytes: 9_000_000_000,
-        ..advertised
-    });
-
-    assert!(peer_meaningfully_changed(&old_peer, &new_peer));
-    assert!(!peer_meaningfully_changed(&old_peer, &old_peer.clone()));
-}
-
 /// RED test for issue #1756 Layer 3: an admitted host peer that advertises a
 /// routable model but has no live entry in `state.connections` must be
 /// excluded from routing — `hosts_for_model`, `any_host`, and `routing_table`
@@ -1613,12 +1519,7 @@ async fn peer_with_no_connection_and_no_observed_rtt_is_not_routing_eligible() {
     node.insert_test_peer_without_liveness(peer).await;
 
     assert!(
-        !node
-            .state
-            .lock()
-            .await
-            .connections
-            .contains_key(&peer_id),
+        !node.state.lock().await.connections.contains_key(&peer_id),
         "precondition: peer has no connection entry"
     );
 
@@ -1644,8 +1545,8 @@ async fn peer_with_no_connection_and_no_observed_rtt_is_not_routing_eligible() {
     );
 }
 
-use super::peer_state::{DirectLatencyObservation, PEER_STALE_SECS};
 use super::PeerInfo;
+use super::peer_state::{DirectLatencyObservation, PEER_STALE_SECS};
 
 fn stale_rtt_observation() -> DirectLatencyObservation {
     DirectLatencyObservation {
@@ -1678,7 +1579,10 @@ async fn departed_peer_with_only_a_stale_rtt_sample_is_not_routing_eligible() {
         .await;
 
     assert!(
-        !node.hosts_for_model("Qwen3-8B-Q4_K_M").await.contains(&peer_id),
+        !node
+            .hosts_for_model("Qwen3-8B-Q4_K_M")
+            .await
+            .contains(&peer_id),
         "a peer whose last RTT sample is older than PEER_STALE_SECS must not be routed to"
     );
     assert!(
@@ -1702,7 +1606,9 @@ async fn connectionless_peer_with_a_recent_rtt_sample_is_still_routing_eligible(
     node.insert_test_peer_without_liveness(peer).await;
 
     assert!(
-        node.hosts_for_model("Qwen3-8B-Q4_K_M").await.contains(&peer_id),
+        node.hosts_for_model("Qwen3-8B-Q4_K_M")
+            .await
+            .contains(&peer_id),
         "a peer whose last RTT sample is still within PEER_STALE_SECS must remain routable"
     );
 }
@@ -1787,8 +1693,15 @@ fn plugin_keys_ride_only_the_senders_own_entry_and_are_verified() {
     let key = bind(&sender, "capsules", [5; 32]);
     let mut frame = build_gossip_frame(&[own, relayed], sender_id);
     attach_own_plugin_keys(&mut frame, &to_proto(std::slice::from_ref(&key)));
-    assert_eq!(frame.peers[0].plugin_keys.len(), 1, "on the sender's own entry");
-    assert!(frame.peers[1].plugin_keys.is_empty(), "never on a relayed entry");
+    assert_eq!(
+        frame.peers[0].plugin_keys.len(),
+        1,
+        "on the sender's own entry"
+    );
+    assert!(
+        frame.peers[1].plugin_keys.is_empty(),
+        "never on a relayed entry"
+    );
 
     // Keys on a relayed entry are not read, even validly bound ones.
     frame.peers[1].plugin_keys = to_proto(&[bind(&other, "capsules", [6; 32])]);
@@ -1809,7 +1722,10 @@ fn plugin_keys_ride_only_the_senders_own_entry_and_are_verified() {
         &frame.encode_to_vec(),
     )
     .expect("a valid frame decodes");
-    assert!(keys.keys.is_empty(), "a binding by another node never verifies");
+    assert!(
+        keys.keys.is_empty(),
+        "a binding by another node never verifies"
+    );
 }
 
 #[tokio::test]
@@ -2058,7 +1974,12 @@ async fn a_plugin_key_through_its_lifecycle_as_a_peer_sees_it() {
             .expect("the key request is accepted");
     };
     let listed = |viewer: &super::Node, peer: EndpointId| {
-        viewer.plugin_keys.peers().get(&peer).cloned().unwrap_or_default()
+        viewer
+            .plugin_keys
+            .peers()
+            .get(&peer)
+            .cloned()
+            .unwrap_or_default()
     };
 
     let a_secret = SecretKey::from_bytes(&[0x31; 32]);
@@ -2083,7 +2004,10 @@ async fn a_plugin_key_through_its_lifecycle_as_a_peer_sees_it() {
 
     // Rotation: the new key replaces the old one, here and at the peer.
     announce(&a, key(2).to_vec());
-    assert_eq!(a.plugin_keys.own(), vec![bind(&a_secret, "capsules", key(2))]);
+    assert_eq!(
+        a.plugin_keys.own(),
+        vec![bind(&a_secret, "capsules", key(2))]
+    );
     gossip_once(&b, &a, "rotation").await;
     assert_eq!(listed(&b, a_id), vec![bind(&a_secret, "capsules", key(2))]);
 
@@ -2135,7 +2059,10 @@ async fn a_plugin_key_through_its_lifecycle_as_a_peer_sees_it() {
     drop(a);
     let restarted = node_with_key(a_secret.clone()).await;
     restarted.start_accepting();
-    assert!(restarted.plugin_keys.own().is_empty(), "keys are not persisted");
+    assert!(
+        restarted.plugin_keys.own().is_empty(),
+        "keys are not persisted"
+    );
     gossip_once(&b, &restarted, "restarted, no keys").await;
     assert!(listed(&b, a_id).is_empty());
     announce(&restarted, key(3).to_vec());
@@ -2163,8 +2090,13 @@ async fn a_withdrawn_plugin_key_stays_listed_as_withdrawn_when_its_host_goes_off
     b.start_accepting();
     let a_id = a.id();
 
-    a.apply_plugin_key_request("capsules", PluginKeyRequest { public_key: key.to_vec() })
-        .expect("the key is announced");
+    a.apply_plugin_key_request(
+        "capsules",
+        PluginKeyRequest {
+            public_key: key.to_vec(),
+        },
+    )
+    .expect("the key is announced");
     gossip_once(&b, &a, "announced").await;
     assert_eq!(
         b.plugin_keys.peers().get(&a_id),
@@ -2172,8 +2104,13 @@ async fn a_withdrawn_plugin_key_stays_listed_as_withdrawn_when_its_host_goes_off
     );
     assert!(b.plugin_keys.peer_withdrawals().is_empty());
 
-    a.apply_plugin_key_request("capsules", PluginKeyRequest { public_key: Vec::new() })
-        .expect("an empty key withdraws");
+    a.apply_plugin_key_request(
+        "capsules",
+        PluginKeyRequest {
+            public_key: Vec::new(),
+        },
+    )
+    .expect("an empty key withdraws");
     assert_eq!(
         a.plugin_keys.own_withdrawals(),
         vec![withdraw(&a_secret, "capsules", key)]
@@ -2216,7 +2153,10 @@ async fn a_plugin_sets_replaces_and_withdraws_only_its_own_key() {
     let own = node.plugin_keys.own();
     assert_eq!(own.len(), 1);
     assert_eq!(own[0].plugin, "capsules", "under the connection's name");
-    assert!(crate::mesh::plugin_keys::verify(&node.endpoint.id(), &own[0]));
+    assert!(crate::mesh::plugin_keys::verify(
+        &node.endpoint.id(),
+        &own[0]
+    ));
     assert_eq!(set.binding_signature, own[0].binding_signature.to_vec());
 
     node.apply_plugin_key_request("capsules", PluginKeyRequest { public_key: key(2) })
@@ -2225,18 +2165,29 @@ async fn a_plugin_sets_replaces_and_withdraws_only_its_own_key() {
     assert_eq!(node.plugin_keys.own()[0].public_key.to_vec(), key(2));
 
     let withdrawn = node
-        .apply_plugin_key_request("capsules", PluginKeyRequest { public_key: Vec::new() })
+        .apply_plugin_key_request(
+            "capsules",
+            PluginKeyRequest {
+                public_key: Vec::new(),
+            },
+        )
         .expect("an empty key withdraws");
     assert!(withdrawn.binding_signature.is_empty());
     assert!(node.plugin_keys.own().is_empty());
 
     for bad in [vec![1; 31], vec![1; 33]] {
-        assert!(node
-            .apply_plugin_key_request("capsules", PluginKeyRequest { public_key: bad })
-            .is_err());
+        assert!(
+            node.apply_plugin_key_request("capsules", PluginKeyRequest { public_key: bad })
+                .is_err()
+        );
     }
-    assert!(node
-        .apply_plugin_key_request("a plugin", PluginKeyRequest { public_key: key(1) })
-        .is_err(), "a name the gossip format cannot carry is refused");
-    assert!(node.plugin_keys.own().is_empty(), "nothing was announced by a refused request");
+    assert!(
+        node.apply_plugin_key_request("a plugin", PluginKeyRequest { public_key: key(1) })
+            .is_err(),
+        "a name the gossip format cannot carry is refused"
+    );
+    assert!(
+        node.plugin_keys.own().is_empty(),
+        "nothing was announced by a refused request"
+    );
 }

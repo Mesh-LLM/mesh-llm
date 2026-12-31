@@ -775,7 +775,10 @@ fn test_proto_round_trip_with_bandwidth_and_tflops() {
         gpu_vram: Some("51539607552".to_string()),
         gpu_reserved_bytes: Some("1073741824".to_string()),
         memory: None,
-        gpu_mem_bandwidth_gbps: Some("1948.70".to_string()),
+        gpu_mem_bandwidth_gbps: Some(mesh_llm_membership::peer_state::AdvertisedGpuBandwidth {
+            csv: "1948.70".to_string(),
+            measured_at_unix_secs: Some(1_700_000_000),
+        }),
         gpu_compute_tflops_fp32: Some("19.50".to_string()),
         gpu_compute_tflops_fp16: Some("312.00".to_string()),
         available_model_metadata: vec![],
@@ -840,8 +843,11 @@ fn test_proto_round_trip_with_bandwidth_and_tflops() {
         Some("1073741824")
     );
     assert_eq!(
-        roundtripped.gpu_mem_bandwidth_gbps.as_deref(),
-        Some("1948.70")
+        roundtripped.gpu_mem_bandwidth_gbps,
+        Some(mesh_llm_membership::peer_state::AdvertisedGpuBandwidth {
+            csv: "1948.70".to_string(),
+            measured_at_unix_secs: Some(1_700_000_000),
+        })
     );
     assert_eq!(
         roundtripped.gpu_compute_tflops_fp32.as_deref(),
@@ -866,6 +872,7 @@ fn test_proto_backward_compat_missing_tflops() {
         gpu_name: Some("NVIDIA A100".to_string()),
         gpu_vram: Some("51539607552".to_string()),
         hardware: Some(crate::proto::node::HardwareInfo {
+            gpu_benchmark_unix_secs: None,
             memory: None,
             is_soc: Some(false),
             hostname: None,
@@ -884,8 +891,11 @@ fn test_proto_backward_compat_missing_tflops() {
     let (_, roundtripped) = proto_ann_to_local(&proto_pa).expect("proto_ann_to_local must succeed");
     assert_eq!(roundtripped.gpu_reserved_bytes, None);
     assert_eq!(
-        roundtripped.gpu_mem_bandwidth_gbps.as_deref(),
-        Some("1948.70")
+        roundtripped.gpu_mem_bandwidth_gbps,
+        Some(mesh_llm_membership::peer_state::AdvertisedGpuBandwidth {
+            csv: "1948.70".to_string(),
+            measured_at_unix_secs: None,
+        })
     );
     assert_eq!(roundtripped.gpu_compute_tflops_fp32, None);
     assert_eq!(roundtripped.gpu_compute_tflops_fp16, None);
@@ -898,6 +908,7 @@ fn test_proto_gpu_info_preserves_legacy_fields_for_old_consumers() {
         endpoint_id: peer_id.as_bytes().to_vec(),
         role: NodeRole::Worker as i32,
         hardware: Some(crate::proto::node::HardwareInfo {
+            gpu_benchmark_unix_secs: None,
             memory: None,
             is_soc: Some(false),
             hostname: Some("worker-01".to_string()),
@@ -935,8 +946,8 @@ fn test_proto_gpu_info_preserves_legacy_fields_for_old_consumers() {
         Some("1073741824,")
     );
     assert_eq!(
-        roundtripped.gpu_mem_bandwidth_gbps.as_deref(),
-        Some("1948.70,1948.70")
+        roundtripped.gpu_mem_bandwidth_gbps.unwrap().csv,
+        "1948.70,1948.70"
     );
     assert_eq!(
         roundtripped.gpu_compute_tflops_fp32.as_deref(),
@@ -947,6 +958,27 @@ fn test_proto_gpu_info_preserves_legacy_fields_for_old_consumers() {
         Some("312.00,312.00")
     );
     assert_eq!(roundtripped.is_soc, Some(false));
+}
+
+#[test]
+fn legacy_bandwidth_cannot_borrow_a_structured_measurement_time() {
+    let pa = crate::proto::node::PeerAnnouncement {
+        endpoint_id: SecretKey::from_bytes(&[0xCD; 32])
+            .public()
+            .as_bytes()
+            .to_vec(),
+        role: NodeRole::Worker as i32,
+        gpu_mem_bandwidth_gbps: Some("52.50".into()),
+        hardware: Some(crate::proto::node::HardwareInfo {
+            gpu_benchmark_unix_secs: Some(1_700_000_000),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (_, local) = proto_ann_to_local(&pa).expect("valid announcement");
+    let sample = local.gpu_mem_bandwidth_gbps.unwrap();
+    assert_eq!(sample.csv, "52.50");
+    assert_eq!(sample.measured_at_unix_secs, None);
 }
 
 #[test]
@@ -998,6 +1030,7 @@ fn advertised_memory_roundtrips_through_proto_announcement() {
         total_bytes: 12_000_000_000,
         reserved_bytes: 500_000_000,
         platform_reserve_bytes: 0,
+        worker_device_pinned: true,
         configured_reserve_bytes: 2_000_000_000,
         usable_bytes: 9_500_000_000,
         system_ram_bytes: Some(32_000_000_000),
@@ -1030,6 +1063,7 @@ fn advertised_memory_roundtrips_through_proto_announcement() {
     assert_eq!(wire.system_ram_bytes, Some(32_000_000_000));
     assert_eq!(wire.ram_offload_bytes, Some(18_000_000_000));
     assert_eq!(wire.platform_reserve_bytes, Some(0));
+    assert_eq!(wire.worker_device_pinned, Some(true));
 
     let (_, roundtripped) = proto_ann_to_local(&proto_pa).expect("proto_ann_to_local must succeed");
     assert_eq!(roundtripped.memory, Some(memory));
@@ -1043,6 +1077,7 @@ fn platform_reserve_roundtrips_and_counts_in_the_partition() {
         total_bytes: 64_000_000_000,
         reserved_bytes: 0,
         platform_reserve_bytes: 6_400_000_000,
+        worker_device_pinned: false,
         configured_reserve_bytes: 0,
         usable_bytes: 57_600_000_000,
         system_ram_bytes: Some(64_000_000_000),
@@ -1091,6 +1126,7 @@ fn malformed_memory_blocks_are_dropped_at_ingest() {
         role: NodeRole::Worker as i32,
         vram_bytes: 12_000_000_000,
         hardware: Some(crate::proto::node::HardwareInfo {
+            gpu_benchmark_unix_secs: None,
             is_soc: Some(false),
             hostname: None,
             gpus: vec![],
@@ -1149,6 +1185,7 @@ fn malformed_memory_blocks_are_dropped_at_ingest() {
             total_bytes: 12_000_000_000,
             reserved_bytes: 0,
             platform_reserve_bytes: 0,
+            worker_device_pinned: false,
             configured_reserve_bytes: 0,
             usable_bytes: 12_000_000_000,
             system_ram_bytes: None,
@@ -1166,6 +1203,7 @@ fn memory_block_exceeding_the_placement_budget_is_dropped_at_ingest() {
         role: NodeRole::Worker as i32,
         vram_bytes,
         hardware: Some(crate::proto::node::HardwareInfo {
+            gpu_benchmark_unix_secs: None,
             is_soc: Some(false),
             hostname: None,
             gpus: vec![],

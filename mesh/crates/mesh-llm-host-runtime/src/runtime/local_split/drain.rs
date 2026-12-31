@@ -6,6 +6,7 @@ use super::{
     SplitCoordinatorAck, SplitCoordinatorDrainEvent, SplitCoordinatorEvent,
     SplitCoordinatorReturnEvent,
 };
+use crate::runtime::instance_lifecycle::{DrainCoordinator, DrainResult};
 use anyhow::Result;
 use std::time::{Duration, Instant};
 
@@ -23,19 +24,6 @@ pub(super) const RETURN_TO_SPLIT_DRAIN_TIMEOUT: Duration = AUTO_BALANCE_DRAIN_TI
 /// to 30 s each, while the drained local model turns requests away.
 const RETURN_RECHECK_LIMIT: Duration = Duration::from_secs(30);
 
-/// How a drain request ended.
-pub(super) enum DrainOutcome {
-    /// The loop stopped admissions and the wait for in-flight work ended
-    /// (gracefully or at the deadline). The caller either goes on or
-    /// reopens `lifecycle`.
-    Drained { lifecycle: DrainAckLifecycle },
-    /// The loop answered that it cannot drain, or has ended.
-    NotDraining,
-    /// No answer within the deadline: the loop's state is unknown. A late
-    /// answer finds nobody waiting and the loop reopens admissions.
-    NoAnswer,
-}
-
 /// Ask the runtime loop to stop admitting requests to the serving instance,
 /// then wait up to `timeout` for the ones in flight. Shared by a planned
 /// cutover and a return to the split.
@@ -44,80 +32,64 @@ pub(super) async fn drain_and_wait(
     model_ref: &str,
     reason: &'static str,
     timeout: Duration,
-) -> DrainOutcome {
+) -> Option<(DrainAckLifecycle, Instant)> {
+    let deadline = Instant::now() + timeout;
     let (ack, ack_rx) = tokio::sync::oneshot::channel();
     let event = SplitCoordinatorEvent::Drain(SplitCoordinatorDrainEvent {
         reason,
-        deadline: Instant::now() + timeout,
+        deadline,
         ack,
     });
-    if event_tx.send(event).await.is_err() {
-        return DrainOutcome::NotDraining;
-    }
-    match await_drain_ack(ack_rx, timeout).await {
-        DrainAck::Draining(lifecycle) => {
-            wait_for_drained(&lifecycle, model_ref, reason).await;
-            DrainOutcome::Drained { lifecycle }
-        }
-        DrainAck::Refused => DrainOutcome::NotDraining,
-        DrainAck::Missing => {
+    // Queueing, acknowledgement and the drain share a single deadline.
+    let request = async {
+        event_tx.send(event).await.ok()?;
+        ack_rx.await.ok()
+    };
+    let lifecycle = match tokio::time::timeout_at(deadline.into(), request).await {
+        Ok(Some(lifecycle)) => lifecycle,
+        _ => {
             tracing::warn!(
                 model_ref,
                 reason,
-                "runtime loop did not acknowledge the drain within the deadline"
+                "runtime loop did not acknowledge the drain"
             );
-            DrainOutcome::NoAnswer
+            return None;
         }
+    };
+    let mut record = tokio::time::timeout_at(deadline.into(), lifecycle.lock())
+        .await
+        .ok()?;
+    if !record.begin_cutover_drain(deadline) {
+        return None;
     }
-}
-
-/// The runtime loop's answer to a drain request, as the coordinator saw it.
-enum DrainAck {
-    Draining(DrainAckLifecycle),
-    Refused,
-    Missing,
-}
-
-/// Bounded wait for the drain acknowledgement. A dropped sender is no
-/// answer either: the loop may be gone, or may have marked the instance
-/// before failing.
-async fn await_drain_ack(
-    mut ack_rx: tokio::sync::oneshot::Receiver<Option<DrainAckLifecycle>>,
-    timeout: Duration,
-) -> DrainAck {
-    match tokio::time::timeout(timeout, &mut ack_rx).await {
-        Ok(Ok(Some(lifecycle))) => DrainAck::Draining(lifecycle),
-        Ok(Ok(None)) => DrainAck::Refused,
-        Ok(Err(_)) | Err(_) => {
-            // Closing first means a later answer fails to send and the
-            // loop reopens admissions itself; one that slipped in before
-            // the close is reopened here.
-            ack_rx.close();
-            if let Ok(Some(lifecycle)) = ack_rx.try_recv() {
-                let _ = lifecycle.lock().await.reopen_after_drain();
-            }
-            DrainAck::Missing
-        }
-    }
-}
-
-/// Waits until the drained instance has no request in flight, or its
-/// deadline passed.
-async fn wait_for_drained(lifecycle: &DrainAckLifecycle, model_ref: &str, reason: &'static str) {
-    let started = Instant::now();
-    let result = crate::runtime::instance_lifecycle::DrainCoordinator::default()
-        .wait_for_unload_ready(lifecycle)
-        .await;
+    drop(record);
+    let graceful = wait_for_cutover(&lifecycle, deadline).await;
     tracing::info!(
         model_ref,
         reason,
-        drain_ms = started.elapsed().as_millis() as u64,
-        graceful = matches!(
-            result,
-            crate::runtime::instance_lifecycle::DrainResult::Graceful
-        ),
-        "serving instance drained"
+        graceful,
+        "finished waiting for split transition"
     );
+    graceful.then_some((lifecycle, deadline))
+}
+
+/// A voluntary cutover never cancels active work. An explicit unload may
+/// take over the drain while we wait, even with the same or a later deadline.
+pub(super) async fn wait_for_cutover(lifecycle: &DrainAckLifecycle, deadline: Instant) -> bool {
+    let result = tokio::time::timeout_at(
+        deadline.into(),
+        DrainCoordinator::default().wait_for_unload_ready(lifecycle),
+    )
+    .await;
+    let mut record = lifecycle.lock().await;
+    if matches!(result, Ok(DrainResult::Graceful))
+        && Instant::now() < deadline
+        && record.owns_cutover_drain(deadline)
+    {
+        return true;
+    }
+    record.cancel_cutover_drain(deadline);
+    false
 }
 
 /// The drain step of a planned cutover: the drained lifecycle, or `None`
@@ -127,20 +99,14 @@ pub(super) async fn drain_for_cutover(
     event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
     model_ref: &str,
     reason: &'static str,
-) -> Option<DrainAckLifecycle> {
-    match drain_and_wait(event_tx, model_ref, reason, AUTO_BALANCE_DRAIN_TIMEOUT).await {
-        DrainOutcome::Drained { lifecycle } => Some(lifecycle),
-        DrainOutcome::NotDraining | DrainOutcome::NoAnswer => None,
-    }
+) -> Option<(DrainAckLifecycle, Instant)> {
+    drain_and_wait(event_tx, model_ref, reason, AUTO_BALANCE_DRAIN_TIMEOUT).await
 }
 
 /// Drains the local fallback before a return to the split and checks with
 /// `recheck` that it still holds, as peers may have changed during the wait.
-/// Returns whether the relaunch may go out; if not, the local model serves on.
-///
-/// Only an acknowledged drain lets it go out, so nothing the loop admitted
-/// after the drain is shut down. A loop that refuses to drain is not admitting
-/// requests (its instance is not serving), so the return goes ahead too.
+/// Only the owner of a completed drain may relaunch. An explicit unload or
+/// a missing acknowledgement always takes precedence.
 pub(super) async fn drain_for_return(
     event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
     model_ref: &str,
@@ -148,35 +114,28 @@ pub(super) async fn drain_for_return(
     timeout: Duration,
     recheck: impl std::future::Future<Output = bool>,
 ) -> bool {
-    match drain_and_wait(event_tx, model_ref, reason, timeout).await {
-        DrainOutcome::Drained { lifecycle } => {
-            recheck_or_reopen(&lifecycle, model_ref, reason, recheck).await
-        }
-        DrainOutcome::NotDraining => {
-            tracing::warn!(
-                model_ref,
-                reason,
-                "local fallback could not drain before the split relaunch; it is not admitting requests"
-            );
-            true
-        }
-        DrainOutcome::NoAnswer => false,
-    }
+    let Some((lifecycle, deadline)) = drain_and_wait(event_tx, model_ref, reason, timeout).await
+    else {
+        return false;
+    };
+    recheck_or_reopen(&lifecycle, deadline, model_ref, reason, recheck).await
 }
 
 /// Whether the return still holds once the local model is drained. If not,
 /// the local model takes requests again.
 async fn recheck_or_reopen(
     lifecycle: &DrainAckLifecycle,
+    deadline: Instant,
     model_ref: &str,
     reason: &'static str,
     recheck: impl std::future::Future<Output = bool>,
 ) -> bool {
     let rechecked = tokio::time::timeout(RETURN_RECHECK_LIMIT, recheck).await;
+    let mut record = lifecycle.lock().await;
     if matches!(rechecked, Ok(true)) {
-        return true;
+        return record.owns_cutover_drain(deadline);
     }
-    let _ = lifecycle.lock().await.reopen_after_drain();
+    record.cancel_cutover_drain(deadline);
     tracing::info!(
         model_ref,
         reason,
@@ -210,47 +169,17 @@ pub(super) async fn request_return_to_split(
     }
 }
 
-/// Lifecycle record the runtime loop hands back once a generation drained.
+/// Lifecycle record offered by the runtime loop for a reversible drain.
 pub(super) type DrainAckLifecycle =
     std::sync::Arc<tokio::sync::Mutex<crate::runtime::instance_lifecycle::InstanceLifecycleRecord>>;
 
-/// How the runtime loop answered a [`SplitCoordinatorDrainEvent`].
-#[derive(Debug)]
-pub(in crate::runtime) enum DrainAnswer {
-    /// Admissions stopped and the coordinator holds the record.
-    Draining,
-    /// The instance could not enter draining; nothing changed.
-    Refused(crate::runtime::instance_lifecycle::InstanceLifecycleError),
-    /// The coordinator stopped waiting before the answer arrived, so nobody
-    /// would ever resume or finish this drain: admissions reopened.
-    Abandoned,
-}
-
-/// The runtime loop's side of a drain: stop admissions and hand the record
-/// to the coordinator. A coordinator whose acknowledgement deadline passed
-/// has dropped its receiver; a drain started for it would turn requests
-/// away for good, so the instance serves again, keeping its in-flight
-/// tracker. A drain some earlier request already holds is left alone.
-pub(in crate::runtime) async fn answer_drain(
-    lifecycle: &std::sync::Arc<
-        tokio::sync::Mutex<crate::runtime::instance_lifecycle::InstanceLifecycleRecord>,
-    >,
+/// Only a coordinator that received the reply may start a reversible drain.
+/// A late reply or a cancelled request must never stop admissions.
+pub(in crate::runtime) fn answer_drain(
+    lifecycle: &DrainAckLifecycle,
     event: SplitCoordinatorDrainEvent,
-) -> DrainAnswer {
-    let mut record = lifecycle.lock().await;
-    let was_serving =
-        record.state() == crate::runtime::instance_lifecycle::InstanceLifecycleState::Serving;
-    if let Err(error) = record.mark_draining(event.deadline) {
-        let _ = event.ack.send(None);
-        return DrainAnswer::Refused(error);
+) {
+    if Instant::now() < event.deadline {
+        let _ = event.ack.send(lifecycle.clone());
     }
-    // The record stays locked until the answer is out, so no drain waiter
-    // sees the instance draining before it is known whether one exists.
-    if event.ack.send(Some(lifecycle.clone())).is_ok() {
-        return DrainAnswer::Draining;
-    }
-    if was_serving {
-        let _ = record.reopen_after_drain();
-    }
-    DrainAnswer::Abandoned
 }

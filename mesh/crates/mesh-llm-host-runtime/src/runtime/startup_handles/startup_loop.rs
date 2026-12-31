@@ -234,7 +234,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     ctx.survey_telemetry
         .record_unload(&state.survey_loaded_model);
     if let Some(cleanup) = state.split_cleanup.take() {
-        stop_split_generation_cleanup(ctx.node, cleanup, event.generation.saturating_add(1)).await;
+        stop_split_generation_cleanup(cleanup, event.generation.saturating_add(1)).await;
     }
 
     let launch_started = Instant::now();
@@ -331,8 +331,13 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     state.loaded_name = next_loaded_name;
     // The split generation was already serving. Register the replacement local
     // generation from Warming, just as for a split-to-split cutover.
-    rearm_lifecycle_for_cutover(ctx.lifecycle).await;
-    let payload = startup_register_loaded_runtime(ctx, &state.loaded_name, &next_handle).await;
+    let Some(lifecycle) = rearm_lifecycle_for_cutover(ctx.lifecycle, None).await else {
+        next_handle.shutdown().await;
+        startup_remove_runtime_instance_artifacts(ctx, &old_loaded_name).await;
+        return StartupLoopControl::Break;
+    };
+    let payload =
+        startup_register_loaded_runtime(ctx, &state.loaded_name, &next_handle, lifecycle).await;
     if let Some(cs) = ctx.console_state {
         cs.upsert_local_process(payload).await;
         cs.update(true, true).await;
@@ -391,15 +396,23 @@ pub(in crate::runtime) async fn startup_handle_replace_event(
 ) -> StartupLoopControl {
     let mut next = event.loaded;
     let old_loaded_name = state.loaded_name.clone();
-    let Some(old_handle) = state.handle.take() else {
-        let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+    let lifecycle = if state.handle.is_some() && !event.ack.is_closed() {
+        rearm_lifecycle_for_cutover(ctx.lifecycle, event.cutover_drain).await
+    } else {
+        None
+    };
+    let Some(lifecycle) = lifecycle else {
+        next.handle.shutdown().await;
+        if let Some(cleanup) = next.cleanup {
+            stop_split_generation_cleanup(cleanup, event.generation).await;
+        }
         return StartupLoopControl::Break;
     };
+    let old_handle = state.handle.take().expect("checked active split handle");
 
     let old_port = old_handle.port;
     let old_context_length = old_handle.context_length;
     remove_runtime_local_target(ctx.target_tx, &old_loaded_name, old_port);
-    add_runtime_local_target(ctx.target_tx, &next.loaded_name, next.handle.port);
     if old_loaded_name != next.loaded_name
         && startup_unregister_runtime_instance(ctx, &old_loaded_name).await
     {
@@ -409,8 +422,8 @@ pub(in crate::runtime) async fn startup_handle_replace_event(
             Some(ctx.instance_id),
         );
     }
-    rearm_lifecycle_for_cutover(ctx.lifecycle).await;
-    let payload = startup_register_loaded_runtime(ctx, &next.loaded_name, &next.handle).await;
+    let payload =
+        startup_register_loaded_runtime(ctx, &next.loaded_name, &next.handle, lifecycle).await;
     if let Some(cs) = ctx.console_state {
         cs.upsert_local_process(payload).await;
         cs.update(true, true).await;
@@ -446,10 +459,13 @@ pub(in crate::runtime) async fn startup_handle_replace_event(
     let new_port = next.handle.port;
     let new_context_length = next.handle.context_length;
     state.death_rx = next.death_rx;
-    state.split_cleanup = next.cleanup.take();
+    let previous = std::mem::replace(&mut state.split_cleanup, next.cleanup.take());
     state.handle = Some(next.handle);
     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
     old_handle.shutdown().await;
+    if let Some(cleanup) = previous {
+        stop_split_generation_cleanup(cleanup, event.generation).await;
+    }
     drop(state.capacity_reservation.take());
     let _ = emit_event(OutputEvent::Info {
         message: format!(
@@ -464,40 +480,18 @@ pub(in crate::runtime) async fn startup_handle_replace_event(
     StartupLoopControl::Continue
 }
 
-async fn startup_handle_drain_event(
+fn startup_handle_drain_event(
     ctx: &StartupLoopContext<'_>,
     state: &StartupLoopState,
     event: local::SplitCoordinatorDrainEvent,
 ) -> StartupLoopControl {
-    let reason = event.reason;
-    let answer = local::answer_drain(ctx.lifecycle, event).await;
-    log_drain_answer(&state.loaded_name, reason, answer);
-    StartupLoopControl::Continue
-}
-
-fn log_drain_answer(model: &str, reason: &'static str, answer: local::DrainAnswer) {
-    match answer {
-        local::DrainAnswer::Draining => tracing::info!(
-            model,
-            reason,
-            "split runtime draining for a planned cutover; new requests are turned away until it completes"
-        ),
-        local::DrainAnswer::Refused(error) => tracing::warn!(
-            model,
-            reason,
-            %error,
-            "split runtime could not enter draining for a planned cutover"
-        ),
-        local::DrainAnswer::Abandoned => log_abandoned_drain(model, reason),
-    }
-}
-
-fn log_abandoned_drain(model: &str, reason: &'static str) {
-    tracing::warn!(
-        model,
-        reason,
-        "drain request arrived after the coordinator stopped waiting; split runtime keeps serving"
+    tracing::debug!(
+        model = state.loaded_name,
+        reason = event.reason,
+        "offering serving lifecycle for a planned split transition"
     );
+    local::answer_drain(ctx.lifecycle, event);
+    StartupLoopControl::Continue
 }
 
 pub(in crate::runtime) async fn startup_handle_split_event(
@@ -508,7 +502,7 @@ pub(in crate::runtime) async fn startup_handle_split_event(
     model_bytes: u64,
 ) -> StartupLoopControl {
     match event {
-        SplitCoordinatorEvent::Drain(event) => startup_handle_drain_event(ctx, state, event).await,
+        SplitCoordinatorEvent::Drain(event) => startup_handle_drain_event(ctx, state, event),
         SplitCoordinatorEvent::Replace(event) => {
             startup_handle_replace_event(ctx, state, *event).await
         }
@@ -596,7 +590,7 @@ pub(in crate::runtime) async fn startup_shutdown_local_model_loop(
     handle.shutdown().await;
     drop(state.capacity_reservation.take());
     if let Some(cleanup) = state.split_cleanup.take() {
-        stop_split_generation_cleanup(ctx.node, cleanup, u64::MAX).await;
+        stop_split_generation_cleanup(cleanup, u64::MAX).await;
     }
     remove_dashboard_process(ctx.dashboard_processes, ctx.instance_id).await;
     if let Some(cs) = ctx.console_state {
@@ -803,12 +797,22 @@ async fn prepare_startup_local_model_task(
 
 /// Re-arm a serving (or draining) instance's lifecycle for a generation
 /// cutover: a fresh record walked up to `Warming`, so registering the new
-/// generation can take it to `Serving`. In-flight requests of the previous
+/// generation can take it to `Serving` without an intervening unload. In-flight requests of the previous
 /// generation keep their own tracker, and `Draining` is otherwise one-way.
 pub(in crate::runtime) async fn rearm_lifecycle_for_cutover(
     lifecycle: &Arc<tokio::sync::Mutex<InstanceLifecycleRecord>>,
-) {
+    cutover_drain: Option<Instant>,
+) -> Option<tokio::sync::MutexGuard<'_, InstanceLifecycleRecord>> {
     let mut record = lifecycle.lock().await;
+    // A manual unload may have taken over while the candidate was loading.
+    // Check ownership and enter Warming under the same lock.
+    let can_replace = match cutover_drain {
+        Some(deadline) => record.owns_cutover_drain(deadline),
+        None => record.state() == InstanceLifecycleState::Serving,
+    };
+    if !can_replace {
+        return None;
+    }
     *record = InstanceLifecycleRecord::new(InstanceLifecycleState::Planned, 32);
     for next in [
         InstanceLifecycleState::Resolving,
@@ -819,6 +823,7 @@ pub(in crate::runtime) async fn rearm_lifecycle_for_cutover(
             .transition_to(next)
             .expect("fresh lifecycle record walks planned to warming");
     }
+    Some(record)
 }
 
 async fn reset_startup_lifecycle(lifecycle: &Arc<tokio::sync::Mutex<InstanceLifecycleRecord>>) {
@@ -1100,7 +1105,8 @@ pub(in crate::runtime) async fn startup_publish_loaded_runtime(
     startup_ready_reporter: &StartupReadyReporter,
     load_duration: Duration,
 ) {
-    let payload = startup_register_loaded_runtime(ctx, loaded_name, handle).await;
+    let payload =
+        startup_register_loaded_runtime(ctx, loaded_name, handle, ctx.lifecycle.lock().await).await;
     ctx.node
         .claim_host_role(mesh::HostRoleClaim::LocalModel, ctx.api_port)
         .await;

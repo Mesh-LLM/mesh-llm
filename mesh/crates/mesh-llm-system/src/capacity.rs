@@ -52,6 +52,17 @@ pub fn capped_capacity_bytes(capacity_bytes: u64, max_vram_gb: Option<f64>) -> u
         .unwrap_or(capacity_bytes)
 }
 
+/// A CPU stage must fit both its assigned budget and the available host RAM.
+/// A nonzero offload share further limits how much RAM it may use.
+pub fn cpu_stage_capacity_bytes(budget: u64, system_ram: Option<u64>, offload: u64) -> u64 {
+    let limit = budget.min(system_ram.unwrap_or(budget));
+    if offload == 0 {
+        limit
+    } else {
+        limit.min(offload)
+    }
+}
+
 pub fn advertised_capacity_bytes(hw: &HardwareSurvey, max_vram_gb: Option<f64>) -> u64 {
     let detected = mesh_capacity_bytes(hw);
     match (detected, max_vram_gb) {
@@ -229,6 +240,7 @@ pub fn advertised_memory(
         usable_bytes,
         system_ram_bytes: hw.system_ram_bytes,
         ram_offload_bytes,
+        worker_device_pinned: false,
     }
 }
 
@@ -287,6 +299,7 @@ mod tests {
                 total_bytes: 12_000_000_000,
                 reserved_bytes: 500_000_000,
                 platform_reserve_bytes: 0,
+                worker_device_pinned: false,
                 configured_reserve_bytes: 2_000_000_000,
                 usable_bytes: 9_500_000_000,
                 system_ram_bytes: Some(32_000_000_000),
@@ -428,6 +441,7 @@ mod tests {
                 total_bytes: 0,
                 reserved_bytes: 0,
                 platform_reserve_bytes: 0,
+                worker_device_pinned: false,
                 configured_reserve_bytes: 0,
                 usable_bytes: 0,
                 system_ram_bytes: Some(32_000_000_000),

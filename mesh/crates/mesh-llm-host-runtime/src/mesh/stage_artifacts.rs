@@ -179,10 +179,22 @@ impl Node {
         }
     }
 
-    pub(crate) fn stage_control_load_failure_response(
+    /// Even automatic device selection can put a device name or PCI address
+    /// into the backend's error chain. Protocol rejections bypass this path.
+    pub(super) fn stage_execution_failure_response(
+        &self,
         remote: EndpointId,
         request: crate::inference::skippy::StageControlRequest,
         error: anyhow::Error,
+    ) -> anyhow::Result<crate::inference::skippy::StageControlResponse> {
+        Self::stage_control_load_failure_response(remote, request, error, self.enumerate_host)
+    }
+
+    fn stage_control_load_failure_response(
+        remote: EndpointId,
+        request: crate::inference::skippy::StageControlRequest,
+        error: anyhow::Error,
+        include_details: bool,
     ) -> anyhow::Result<crate::inference::skippy::StageControlResponse> {
         let load = match request {
             crate::inference::skippy::StageControlRequest::Load(load)
@@ -195,6 +207,13 @@ impl Node {
             stage_id = %load.stage_id,
             "stage load failed: {error_message}"
         );
+        // The backend may name the worker's private device even when the
+        // incoming load did not select one. Keep those details in local logs.
+        let error_message = if include_details {
+            error_message
+        } else {
+            "stage load failed (see the worker log for details)".to_string()
+        };
         let mut status =
             stage_status_from_load(&load, crate::inference::skippy::StageRuntimeState::Failed);
         status.error = Some(error_message.clone());
@@ -260,12 +279,13 @@ impl Node {
                 remote,
                 request,
                 anyhow::anyhow!("the coordinator gave up on this load"),
+                true,
             )?,
         };
         self.append_locally_executing_statuses(status_filter, &mut response)
             .await;
         self.record_stage_control_response(&response).await;
-        let proto_response = stage_control_response_to_proto(response);
+        let proto_response = stage_control_response_to_proto(response, self.enumerate_host);
         write_len_prefixed(&mut send, &proto_response.encode_to_vec()).await?;
         let _ = send.finish();
         Ok(())
@@ -297,7 +317,7 @@ impl Node {
                     },
                 ));
             }
-            return Self::stage_control_load_failure_response(remote, request, error);
+            return Self::stage_control_load_failure_response(remote, request, error, true);
         }
         let control_tx = control_tx_guard.clone();
         let source_fetch = self.peer_stage_source_fetch;
@@ -321,7 +341,7 @@ impl Node {
                 {
                     Ok(response) => response,
                     Err(error) => {
-                        Self::stage_control_load_failure_response(remote, request.clone(), error)?
+                        self.stage_execution_failure_response(remote, request.clone(), error)?
                     }
                 }
             }
@@ -330,7 +350,7 @@ impl Node {
                     "handle_stage_control: authorization or source resolution failed for {request_kind} from {}: {error}",
                     remote.fmt_short()
                 );
-                Self::stage_control_load_failure_response(remote, request.clone(), error)?
+                Self::stage_control_load_failure_response(remote, request.clone(), error, true)?
             }
         };
         drop(control_tx_guard);
@@ -519,8 +539,8 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Claim(_) => {}
             crate::inference::skippy::StageControlRequest::Load(load)
             | crate::inference::skippy::StageControlRequest::LoadLocal(load) => {
-                if self.stage_device.is_some() {
-                    load.selected_device.clone_from(&self.stage_device);
+                if let Some(device) = &self.stage_device {
+                    load.apply_worker_device(device);
                 }
                 let control_tx =
                     control_tx.context("stage control is unavailable before load authorization")?;
