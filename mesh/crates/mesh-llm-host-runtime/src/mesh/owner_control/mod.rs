@@ -184,12 +184,28 @@ impl Node {
             mesh_config.receipts = state.config().receipts.clone();
             mesh_config.downloads = state.config().downloads.clone();
             for model in &mut mesh_config.models {
-                if let Some(existing) =
-                    state.config().models.iter().find(|entry| {
-                        entry.model == model.model && entry.provider == model.provider
+                if let Some(existing) = state
+                    .config()
+                    .models
+                    .iter()
+                    .find(|entry| entry.model == model.model && entry.provider == model.provider)
+                    .or_else(|| {
+                        model.provider.is_none().then(|| {
+                            let mut matches = state
+                                .config()
+                                .models
+                                .iter()
+                                .filter(|entry| entry.model == model.model);
+                            let first = matches.next()?;
+                            matches.next().is_none().then_some(first)
+                        })?
                     })
                 {
+                    if model.provider.is_none() {
+                        model.provider = existing.provider.clone();
+                    }
                     model.download_sources = existing.download_sources.clone();
+                    model.specialties = existing.specialties.clone();
                 }
             }
             for plugin in &mut mesh_config.plugins {
@@ -759,13 +775,14 @@ impl Node {
         }
     }
 
-    /// Takes up the access settings of the configuration just applied. Blocks
-    /// on the config lock, so it runs off the async runtime.
-    fn read_applied_access_settings(&self) {
+    /// Even a refused draft can reveal a newer access policy on disk.
+    fn read_applied_access_settings(&self, applied: bool) {
         let state = self.config_state.blocking_lock();
         if state.is_in_memory() {
-            self.private_nodes.apply_in_memory(state.config());
-            self.request_tier_owners.apply_in_memory(state.config());
+            if applied {
+                self.private_nodes.apply_in_memory(state.config());
+                self.request_tier_owners.apply_in_memory(state.config());
+            }
         } else {
             drop(state);
             self.private_nodes.reload_now();
@@ -847,11 +864,14 @@ impl Node {
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(
+            if let Err(error) = preflight_pushed_config_for_current_node(
                 &mesh_config,
                 &current_plugins,
                 &enforced_approvals,
-            )?;
+            ) {
+                node.read_applied_access_settings(false);
+                return Err(error);
+            }
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,
@@ -861,8 +881,7 @@ impl Node {
                 || runtime.block_on(node.plugin_manager()),
                 runtime.clone(),
             );
-            // Read the effective settings before reporting the apply outcome.
-            node.read_applied_access_settings();
+            node.read_applied_access_settings(applied.0.is_applied());
             Ok(applied)
         })
         .await
@@ -931,12 +950,13 @@ impl Node {
                     },
                 )
             }
-            ApplyResult::RevisionConflict { current_revision } => owner_control_error_envelope(
-                crate::proto::node::OwnerControlErrorCode::RevisionConflict,
-                Some(request_id),
-                Some(current_revision),
-                "revision conflict: expected_revision does not match current",
-            ),
+            ApplyResult::RevisionConflict { current_revision } => {
+                owner_control_response::config_conflict(
+                    request_id,
+                    expected_revision,
+                    current_revision,
+                )
+            }
             ApplyResult::PersistedWithRevisionTrackingError {
                 revision,
                 hash,

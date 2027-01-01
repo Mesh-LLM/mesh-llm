@@ -170,9 +170,9 @@ pub(crate) fn stage0_config(
         kv_unified: context.runtime_settings.kv_unified,
         swa_full: context.runtime_settings.swa_full,
         kv_pool_tokens: None,
-        kv_lazy_clear: None,
-        kv_release_pages: None,
-        kv_row_attention: None,
+        kv_lazy_clear: Default::default(),
+        kv_release_pages: Default::default(),
+        kv_row_attention: Default::default(),
         sample_threads: Default::default(),
         prefill_coalesce_max_ms: None,
         batch: Default::default(),
@@ -198,6 +198,9 @@ pub(crate) fn stage0_config(
             stage_index: downstream_stage.stage_index,
             endpoint: downstream_endpoint,
         }),
+        // No per-stage speculative-wave overrides: unset fields resolve from
+        // the scheduler's process defaults, as before the field existed.
+        speculative_policy: Default::default(),
     };
     config.kv_cache = context
         .family_policy

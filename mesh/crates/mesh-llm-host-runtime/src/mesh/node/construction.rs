@@ -16,12 +16,15 @@ pub(crate) struct NodeStartupSpec<'a> {
     pub relay: RelayConfig<'a>,
     pub quic_bind: QuicBindSelection,
     pub max_vram_gb: Option<f64>,
+    /// The device `serve --device` names, for the stages of a peer's split.
+    pub stage_device: Option<skippy_protocol::StageDevice>,
     pub enumerate_host: bool,
     pub owner_config: Option<OwnerRuntimeConfig>,
     pub config_path: Option<&'a std::path::Path>,
     pub memory_config_state: Option<Box<crate::runtime::config_state::ConfigState>>,
     pub local_mesh_requirements: crate::MeshRequirements,
     pub identity: Option<ScopedNodeIdentity>,
+    pub local_stream_mode: skippy_inference_api::LocalStreamMode,
 }
 
 impl Node {
@@ -61,12 +64,14 @@ impl Node {
             relay,
             quic_bind,
             max_vram_gb,
+            stage_device: None,
             enumerate_host,
             owner_config,
             config_path,
             memory_config_state: None,
             local_mesh_requirements,
             identity: None,
+            local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
         })
         .await
     }
@@ -83,12 +88,14 @@ impl Node {
             relay,
             quic_bind,
             max_vram_gb,
+            stage_device,
             enumerate_host,
             owner_config,
             config_path,
             memory_config_state,
             local_mesh_requirements,
             identity,
+            local_stream_mode,
         } = spec;
         let startup = node_startup_key(identity.as_ref(), &role).await?;
         let secret_key = startup.key;
@@ -96,9 +103,9 @@ impl Node {
             Some(state) => *state,
             None => super::startup::load_config_state(config_path)?,
         };
-        let dns_fallback = config_state_init.config().network.effective_dns_fallback();
+        let network = &config_state_init.config().network;
         let (endpoint, public_addr) =
-            bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind, dns_fallback).await?;
+            bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind, network).await?;
 
         let (peer_change_tx, peer_change_rx) = watch::channel(0usize);
         let (tunnel_tx, tunnel_rx) = tokio::sync::mpsc::channel(256);
@@ -113,7 +120,8 @@ impl Node {
         let owner_runtime = init_owner_runtime(
             owner_config.as_ref(),
             endpoint.id(),
-            hardware.hostname.clone(),
+            // Every peer gets the certificate, and a renewal copies its hint.
+            enumerate_host.then(|| hardware.hostname.clone()).flatten(),
             state_dir,
             startup.ephemeral,
         )?;
@@ -129,9 +137,7 @@ impl Node {
         let runtime_data_collector = crate::runtime_data::RuntimeDataCollector::new();
         let runtime_data_producer = routing_runtime_data_producer(&runtime_data_collector);
 
-        let owner_keypair = owner_config
-            .as_ref()
-            .and_then(|config| config.keypair.clone());
+        let owner_keypair = owner_config.as_ref().and_then(|c| c.keypair.clone());
         let policy = StartupPolicies::new(owner_config.as_ref());
 
         let node = Node {
@@ -140,7 +146,8 @@ impl Node {
             public_addr,
             quic_bind,
             relay_policy: relay.policy,
-            dns_fallback,
+            dns_fallback: network.effective_dns_fallback(),
+            port_mapping: network.port_mapping_enabled(),
             owner_keypair,
             local_mesh_requirements,
             state: Arc::new(Mutex::new(MembershipState::default())),
@@ -175,6 +182,7 @@ impl Node {
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
             unadmitted_decodes: Arc::default(),
+            inbound_connection_slots: super::pre_admission::new_inbound_connection_slots(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -193,9 +201,7 @@ impl Node {
             inflight_change_tx: watch::channel(0u64).0,
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
-            cache_affinity_inventory: Arc::new(std::sync::Mutex::new(
-                mesh_llm_routing::cache_inventory::CacheInventory::default(),
-            )),
+            cache_affinity_inventory: Arc::default(),
             swarm_capture: Arc::new(std::sync::Mutex::new(None)),
             local_request_metrics: Arc::new(LocalRequestMetricsSampler::default()),
             plugin_frame_telemetry: Arc::new(PluginFrameTelemetry::default()),
@@ -248,11 +254,14 @@ impl Node {
             drain_timeout_secs: policy.drain_timeout_secs,
             drain_timeout_max_secs: policy.drain_timeout_max_secs,
             peer_stage_source_fetch: policy.peer_stage_source_fetch,
+            stage_device,
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
             #[cfg(test)]
             test_apply_config_deadline: Arc::default(),
+            #[cfg(test)]
+            test_admission_deadline: None,
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -260,14 +269,13 @@ impl Node {
             unsaved_owner_attestation: Arc::default(),
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
+            local_stream_mode: Arc::new(super::AtomicLocalStreamMode::new(local_stream_mode)),
         };
 
         node.maybe_start_control_listener(
             secret_key,
             owner_config.as_ref().and_then(|config| config.control_bind),
-            owner_config
-                .as_ref()
-                .and_then(|config| config.control_advertise_addr),
+            owner_config.as_ref().and_then(|c| c.control_advertise_addr),
         )
         .await?;
 
@@ -385,9 +393,16 @@ async fn bind_discoverable_endpoint(
     secret_key: SecretKey,
     relay: RelayConfig<'_>,
     quic_bind: QuicBindSelection,
-    dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
+    network: &mesh_llm_config::NetworkConfig,
 ) -> Result<(Endpoint, Option<crate::mesh::stun::PublicAddr>)> {
-    let endpoint = bind_mesh_endpoint(secret_key, relay, quic_bind, dns_fallback).await?;
+    let endpoint = bind_mesh_endpoint(
+        secret_key,
+        relay,
+        quic_bind,
+        network.effective_dns_fallback(),
+        network.port_mapping_enabled(),
+    )
+    .await?;
     if relay.policy.uses_relay() {
         // Ensure invite tokens can include the relay; sinkholed networks still
         // proceed with direct UDP after the bounded wait.

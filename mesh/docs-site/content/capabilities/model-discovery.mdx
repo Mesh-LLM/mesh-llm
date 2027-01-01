@@ -62,7 +62,7 @@ returns `503`. Filters combine with AND:
 
 | Parameter | Values |
 |---|---|
-| `workload_class` | `causal_generation`, `embedding`, `rerank`, `encoder_decoder`, `speech_synthesis`, `decision`, `speech_recognition`, `document_ocr`, `unknown` |
+| `workload_class` | `causal_generation`, `embedding`, `rerank`, `encoder_decoder`, `speech_synthesis`, `decision`, `speech_recognition`, `document_ocr`, `image_text_similarity`, `depth_estimation`, `image_classification`, `transcription`, `unknown` |
 | `kind` | `llm`, `model`, `virtual` |
 | `available` | `true` or `false` |
 | `limit` | 1–500; default 100 |
@@ -78,7 +78,9 @@ Model entries include `id`, `display_name`, `kind`, `availability`, `operations`
 and `providers`. Optional `metadata` contains common static facts such as
 architecture, parameter count, quantization and native context capacity.
 `workload_class` is absent at model level when providers disagree. The operations
-list describes what at least one provider advertises, not every replica.
+list combines the operations advertised by the providers. For a specific
+operation such as `system_one`, check that the same provider has
+`available: true` and lists it in `operations`.
 
 Each provider retains its own optional `workload_class`, `capabilities`,
 `metadata`, `runtime`, `thinking` and `payment`, plus plugin/endpoint identifiers

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 204" width="1200" height="306" role="img" aria-labelledby="title desc">
+  <title id="title">Routing a request by model</title>
+  <desc id="desc">An app calls the Mesh API on localhost. A Qwen request runs on this machine. A Gemma request goes to a peer.</desc>
+  <defs>
+    <pattern id="dots" width="16" height="16" x="8" y="6" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#29384a"/>
+    </pattern>
+    <style>
+      text { font: 600 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #f0f6fc }
+      .detail { font-size: 18px; font-weight: 400; fill: #b5c6da }
+      .icon { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+    </style>
+  </defs>
+  <rect width="800" height="204" rx="14" fill="#0c131d"/>
+  <rect width="800" height="204" rx="14" fill="url(#dots)"/>
+
+  <!-- One API call takes either the upper or the lower route. -->
+  <g fill="none" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke="#7fb7ed" d="M202 102H253m-8-6 8 6-8 6"/>
+    <path stroke="#35d5ec" d="M476 102H504Q516 102 516 90V67Q516 55 528 55H551m-8-6 8 6-8 6"/>
+    <path stroke="#ae9aff" d="M516 102V137Q516 149 528 149H551m-8-6 8 6-8 6"/>
+    <circle cx="516" cy="102" r="4" fill="#0c131d" stroke="#b4dcff"/>
+  </g>
+
+  <g transform="translate(24 62)">
+    <rect width="178" height="80" rx="12" fill="#152233" stroke="#405671"/>
+    <g class="icon" stroke="#91c7fd">
+      <rect x="20" y="26" width="34" height="28" rx="5"/>
+      <path d="m28 35 5 5-5 5m9 0h8"/>
+    </g>
+    <text x="68" y="47">Your app</text>
+  </g>
+
+  <g transform="translate(262 62)">
+    <rect width="214" height="80" rx="12" fill="#0c293e" stroke="#2aa6f0" stroke-width="1.5"/>
+    <g class="icon" stroke="#42c9ff">
+      <path d="m31 31-9 17h23l-9-17"/>
+      <g fill="#0c293e">
+        <circle cx="33.5" cy="29" r="5"/>
+        <circle cx="21" cy="50" r="5"/>
+        <circle cx="46" cy="50" r="5"/>
+      </g>
+    </g>
+    <text x="65" y="35">Mesh LLM</text>
+    <text class="detail" x="65" y="59">localhost:9337</text>
+  </g>
+
+  <g transform="translate(560 18)">
+    <rect width="216" height="74" rx="12" fill="#0d2933" stroke="#22869c"/>
+    <g class="icon" stroke="#42dff4">
+      <rect x="20" y="24" width="30" height="21" rx="3"/>
+      <path d="M15 50h40"/>
+    </g>
+    <text x="66" y="32">Qwen</text>
+    <text class="detail" x="66" y="56">This machine</text>
+  </g>
+
+  <g transform="translate(560 112)">
+    <rect width="216" height="74" rx="12" fill="#201e38" stroke="#7563b7"/>
+    <g class="icon" stroke="#b8a9ff">
+      <rect x="19" y="22" width="32" height="12" rx="3"/>
+      <rect x="19" y="40" width="32" height="12" rx="3"/>
+      <path d="M26 28h1m-1 18h1"/>
+    </g>
+    <text x="66" y="32">Gemma</text>
+    <text class="detail" x="66" y="56">Peer machine</text>
+  </g>
+</svg>

@@ -174,6 +174,8 @@ Switches:
 
 ### Common runtime options
 
+Use `mesh-llm serve --gguf model.gguf --experimental-streaming` to try in-process chat on a single node. Eligible local OpenAI chat completions use the embedded backend. Responses, Messages, continuations, receipts, exchange plugins, local-model-only and shared serving use the existing HTTP path. The flag is incompatible with `--memberships-config`. The direct path waits for the first generation event before sending a success status, so a long prefill delays the headers.
+
 - `--join <TOKEN>`: join a specific mesh using an invite token (repeatable).
 - `--discover[=NAME]`: discover a mesh and join it. With a name, joins the mesh matching that name. Without a name, behaves like `--auto`. The name must be `=`-attached (`--discover=alice`), so the next token is never mistaken for it (`--discover status` runs `status`).
 - `--mesh-discovery-mode <nostr|mdns>`: choose the discovery provider. `nostr`
@@ -505,7 +507,7 @@ pins; compatible plugins keep their versions, and an attended upgrade lists
 available updates with `mesh-llm plugins update <NAME>`.
 - `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding. A node whose native runtime does not load also checks before it gives up, at most once an hour, or again after 5 minutes when it could not reach GitHub.
 
-Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console.
+Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console, which checks again once a day.
 Set `updates.check = false` in `config.toml` to turn these checks off, for example when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting (`0` turns the checks back on). Neither turns off `--auto-update`, which is an explicit request, on a normal start or on one whose native runtime does not load.
 
 
@@ -606,7 +608,7 @@ Switches:
 - `--json`: machine-readable benchmark tune report.
 - `--apply`: persist the recommended settings to the local config file (`~/.mesh-llm/config.toml`).
 - `--replace-existing`: when persisting, overwrite existing writable recommendation fields instead of preserving current values.
-- `--launch-args`: print the exact `mesh-llm serve` arguments generated for the recommendation path instead of running benchmark output/apply mode.
+- `--launch-args`: run the same trials, then print a `mesh-llm serve` command for the recommended model, context size and device instead of the report. The other settings have no argument, so they follow as comments: a summary to carry over into the model's entry in the config, not lines to uncomment. Writes nothing, so it cannot be combined with `--apply`.
 - `--ctx-sizes <TOKENS>`: comma-separated context sizes to benchmark. If omitted, tune derives a small context ladder up to the planned context.
 - `--batch-sizes <VALUES>` / `--ubatch-sizes <VALUES>`: comma-separated batch and micro-batch values to benchmark. Candidates where `ubatch > batch` are skipped.
 - `--mmap-values <VALUES>`: comma-separated mmap values to benchmark independently: `auto`, `enabled`/`true`, or `disabled`/`false`. If omitted, benchmark tune tries all three.
@@ -824,7 +826,14 @@ Switches:
 Equivalent REST call:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/mesh-guardrails \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"metrics"}' | jq .
 ```
@@ -859,7 +868,14 @@ Switches:
 Equivalent REST call:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/control/load-model \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```

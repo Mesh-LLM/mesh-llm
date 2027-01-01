@@ -133,6 +133,7 @@ fn compatible_artifact() -> NativeRuntimeArtifact {
             arch: profile.arch,
             target: profile.target_triple,
             min_glibc,
+            cpu_variants: Vec::new(),
         },
         backend: NativeRuntimeBackend::cpu(),
         rank: 0,
@@ -572,6 +573,7 @@ fn linux_machine(nvidia: bool) -> HostRuntimeProfile {
         }),
         rocm: None,
         vulkan: None,
+        cpu_features: None,
     }
 }
 
@@ -584,6 +586,7 @@ fn linux_runtime(id: &str, backend: NativeRuntimeBackend) -> NativeRuntimeArtifa
         arch: "x86_64".to_string(),
         target: Some("x86_64-unknown-linux-gnu".to_string()),
         min_glibc: Some("2.17".to_string()),
+        cpu_variants: Vec::new(),
     };
     artifact
 }

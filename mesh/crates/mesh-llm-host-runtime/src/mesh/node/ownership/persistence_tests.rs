@@ -61,6 +61,7 @@ async fn scoped_node(directory: &Path, name: &str, seed: u8) -> Node {
             port: None,
         },
         max_vram_gb: Some(0.0),
+        stage_device: None,
         enumerate_host: false,
         owner_config: Some(owner_config(name, seed)),
         config_path: Some(&directory.join("config.toml")),
@@ -70,6 +71,7 @@ async fn scoped_node(directory: &Path, name: &str, seed: u8) -> Node {
             key: iroh::SecretKey::generate(),
             state_dir: directory.to_owned(),
         }),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     })
     .await
     .unwrap();

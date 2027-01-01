@@ -3,6 +3,8 @@
 //! Keep mutation local, drop locks before publish, and let readers observe
 //! shared snapshots through this boundary.
 
+mod model_catalog;
+
 use super::event_cutover::{
     FieldId, ShadowHealth, field_of_dirty, merge_legacy_publish, should_apply_legacy_write,
 };
@@ -337,6 +339,7 @@ impl RuntimeDataCollector {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn publish_plugin_endpoint(
         &self,
         key: PluginEndpointKey,
@@ -344,6 +347,38 @@ impl RuntimeDataCollector {
     ) -> bool {
         self.update_snapshots(RuntimeDataDirty::PLUGINS, |snapshots| {
             upsert_plugin_endpoint(&mut snapshots.plugin_endpoints, key, value)
+        })
+    }
+
+    /// Publish a complete health round in one snapshot. Routes no longer
+    /// declared by this plugin disappear in the same update.
+    pub(crate) fn replace_plugin_endpoints(
+        &self,
+        plugin: &str,
+        endpoints: Vec<PluginEndpointSummary>,
+    ) -> bool {
+        if endpoints
+            .iter()
+            .any(|endpoint| endpoint.plugin_name != plugin)
+        {
+            return false;
+        }
+        self.update_snapshots(RuntimeDataDirty::PLUGINS, |snapshots| {
+            let snapshot = &mut snapshots.plugin_endpoints;
+            let before = snapshot.entries.len();
+            snapshot.entries.retain(|key, _| {
+                key.plugin_name != plugin
+                    || endpoints.iter().any(|e| e.endpoint_id == key.endpoint_id)
+            });
+            let mut changed = before != snapshot.entries.len();
+            for endpoint in endpoints {
+                let key = PluginEndpointKey {
+                    plugin_name: endpoint.plugin_name.clone(),
+                    endpoint_id: endpoint.endpoint_id.clone(),
+                };
+                changed |= upsert_plugin_endpoint(snapshot, key, endpoint);
+            }
+            changed
         })
     }
 
@@ -522,35 +557,7 @@ impl RuntimeDataCollector {
         let mut metadata_by_name = std::mem::take(&mut input.local_inventory.metadata_by_name);
         let mut size_by_name = std::mem::take(&mut input.local_inventory.size_by_name);
         let display_name_by_name = std::mem::take(&mut input.local_inventory.display_name_by_name);
-        for peer in &input.peers {
-            for meta in &peer.available_model_metadata {
-                metadata_by_name
-                    .entry(meta.model_key.clone())
-                    .or_insert_with(|| meta.clone());
-            }
-            for (model_name, size) in &peer.available_model_sizes {
-                size_by_name.entry(model_name.clone()).or_insert(*size);
-            }
-        }
-
-        let mut catalog = std::mem::take(&mut input.catalog);
-        let mut catalog_names = catalog
-            .iter()
-            .map(|entry| entry.model_name.clone())
-            .collect::<HashSet<_>>();
-        for model_name in input
-            .served_models
-            .iter()
-            .chain(input.my_hosted_models.iter())
-        {
-            if model_name.trim().is_empty() || !catalog_names.insert(model_name.clone()) {
-                continue;
-            }
-            catalog.push(mesh::MeshCatalogEntry {
-                model_name: model_name.clone(),
-                descriptor: None,
-            });
-        }
+        let catalog = model_catalog::entries(&mut input, &mut metadata_by_name, &mut size_by_name);
 
         let build_ctx = ModelViewBuildContext {
             input: &input,
@@ -807,6 +814,7 @@ fn build_model_payload_from_catalog_entry(
 
     MeshModelPayload {
         name: name.clone(),
+        quant_alias: mesh_llm_types::mesh::model_names::quant_alias(name),
         display_name,
         status: if is_warm {
             "warm".into()

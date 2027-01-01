@@ -398,7 +398,12 @@ impl Node {
     /// A client-only node never serves stages (it starts with no VRAM), so
     /// peers may not make it claim, load or stop one. Inventory and Status
     /// stay readable so split planning can still probe and skip it.
-    async fn refuse_remote_stage_writes_on_client(
+    /// Under a peer evidence verifier, only a requester this node would relay
+    /// may claim or load: a client could otherwise make it fetch a model,
+    /// start a stage and contact the peers its topology names. Stop stays
+    /// open, bound to the stage's coordinator, so a coordinator whose verdict
+    /// lapsed can still tear its stages down.
+    async fn refuse_remote_stage_writes(
         &self,
         remote: EndpointId,
         request: &crate::inference::skippy::StageControlRequest,
@@ -411,12 +416,25 @@ impl Node {
                 | StageControlRequest::LoadLocal(_)
                 | StageControlRequest::Stop(_)
         );
-        if writes_stage && matches!(self.role().await, super::NodeRole::Client) {
+        if !writes_stage {
+            return Ok(());
+        }
+        if matches!(self.role().await, super::NodeRole::Client) {
             tracing::warn!(
                 %remote,
                 "rejecting remote stage-control write on a client-only node"
             );
             anyhow::bail!("client-only node does not serve stages");
+        }
+        let starts_stage = !matches!(request, StageControlRequest::Stop(_));
+        if starts_stage && !self.relays_peer(remote).await {
+            tracing::warn!(
+                %remote,
+                "rejecting remote stage claim or load from a peer without an accepted provider verdict"
+            );
+            anyhow::bail!(
+                "stage claims and loads need a provider whose evidence this node accepts"
+            );
         }
         Ok(())
     }
@@ -426,8 +444,7 @@ impl Node {
         remote: EndpointId,
         request: &crate::inference::skippy::StageControlRequest,
     ) -> anyhow::Result<()> {
-        self.refuse_remote_stage_writes_on_client(remote, request)
-            .await?;
+        self.refuse_remote_stage_writes(remote, request).await?;
         let topologies = self
             .stage_topologies
             .lock()
@@ -502,6 +519,9 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Claim(_) => {}
             crate::inference::skippy::StageControlRequest::Load(load)
             | crate::inference::skippy::StageControlRequest::LoadLocal(load) => {
+                if self.stage_device.is_some() {
+                    load.selected_device.clone_from(&self.stage_device);
+                }
                 let control_tx =
                     control_tx.context("stage control is unavailable before load authorization")?;
                 Self::authorize_stage_load(control_tx, load).await?;

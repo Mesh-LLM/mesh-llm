@@ -272,6 +272,7 @@ fn a_node_that_waits_for_its_network_says_how_to_use_its_own_model() {
     };
     let identity = ". The node then gets a new identity";
     assert!(!message(&options, false).contains("your model"));
+    assert!(message(&options, true).contains("is downloaded and fits on this computer"));
     assert!(message(&options, true).ends_with(&format!("start without --auto{identity}")));
 
     options.discover = Some("home".into());

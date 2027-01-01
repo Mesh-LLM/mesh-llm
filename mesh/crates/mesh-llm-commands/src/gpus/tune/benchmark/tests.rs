@@ -11,6 +11,8 @@ use crate::gpus::tune_resolver::{
     ConfigModelMatch, LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection,
 };
 
+mod base_config;
+
 #[test]
 fn trial_config_renders_string_paths_and_hardware_edits() {
     let prepared = prepared_plan_fixture(
@@ -660,6 +662,94 @@ fn benchmark_candidates_default_to_preserved_config_model_fit() {
     );
 }
 
+/// The batch pairs tried with these requested sizes next to `model_fit`.
+fn batch_pairs(
+    apply_mode: TuneApplyMode,
+    model_fit: &str,
+    batch_sizes: &[u32],
+    ubatch_sizes: &[u32],
+) -> Vec<(u32, u32)> {
+    let mut prepared = prepared_plan_fixture("/tmp/model.gguf", Vec::new(), Vec::new());
+    prepared.plan.apply_mode = apply_mode;
+    let prepared = [prepared];
+    let config = mesh_llm_config::parse_config_toml(&format!(
+        "version = 1\n\n[defaults.model_fit]\n{model_fit}\n"
+    ))
+    .expect("fixture config should parse");
+    let request = TuneBenchmarkRunRequest {
+        ctx_sizes: &[4096],
+        batch_sizes,
+        ubatch_sizes,
+        mmap_values: &[mesh_llm_cli::benchmark::BenchmarkBoolOrAuto::Disabled],
+        mlock_values: &[mesh_llm_cli::benchmark::BenchmarkBool::Disabled],
+        no_speculative_tune: true,
+        ..benchmark_request_fixture(&config, &prepared)
+    };
+    benchmark_candidates(&request, &prepared[0])
+        .iter()
+        .map(|candidate| (candidate.batch, candidate.ubatch))
+        .collect()
+}
+
+#[test]
+fn benchmark_candidates_fit_the_batch_sizes_apply_keeps() {
+    use TuneApplyMode::{ApplyMissing, ReplaceExisting, Review};
+
+    // `--apply` would leave the configured batch next to the measured micro-batch.
+    let pairs = batch_pairs(ApplyMissing, "batch = 128", &[1024], &[64, 256]);
+    assert_eq!(pairs, [(1024, 64)]);
+    assert!(batch_pairs(ApplyMissing, "batch = 128", &[1024], &[256]).is_empty());
+    assert_eq!(
+        batch_pairs(ApplyMissing, "batch = 64", &[1024], &[]),
+        [(1024, 64)]
+    );
+
+    // The same goes for a configured micro-batch next to the measured batch.
+    let pairs = batch_pairs(ApplyMissing, "ubatch = 512", &[256, 1024], &[128]);
+    assert_eq!(pairs, [(1024, 128)]);
+    assert_eq!(
+        batch_pairs(ApplyMissing, "ubatch = 1024", &[], &[256]),
+        [(1024, 256)]
+    );
+
+    // Nothing is kept when the config is replaced or left alone.
+    for apply_mode in [ReplaceExisting, Review] {
+        let pairs = batch_pairs(apply_mode, "batch = 128", &[1024], &[256, 2048]);
+        assert_eq!(pairs, [(1024, 256)]);
+    }
+}
+
+#[test]
+fn an_empty_benchmark_names_the_option_to_change() {
+    let target_dir = tempfile::tempdir().expect("target tempdir");
+    let target_path = target_dir.path().join("qwen-target.gguf");
+    let prepared =
+        prepared_plan_fixture(&target_path.display().to_string(), Vec::new(), Vec::new());
+    let prepared = [prepared];
+    let config = mesh_llm_config::MeshConfig::default();
+    let error = |request: TuneBenchmarkRunRequest<'_>| {
+        run_target_benchmarks(&request, &prepared[0])
+            .unwrap_err()
+            .to_string()
+    };
+
+    let no_draft_model = error(TuneBenchmarkRunRequest {
+        speculative_types: &[mesh_llm_cli::benchmark::BenchmarkSpeculativeType::Draft],
+        ..benchmark_request_fixture(&config, &prepared)
+    });
+    assert!(
+        no_draft_model.contains("--spec-draft-models"),
+        "{no_draft_model}"
+    );
+
+    let no_batch_pair = error(TuneBenchmarkRunRequest {
+        batch_sizes: &[128],
+        ubatch_sizes: &[256],
+        ..benchmark_request_fixture(&config, &prepared)
+    });
+    assert!(no_batch_pair.contains("micro-batch"), "{no_batch_pair}");
+}
+
 #[test]
 fn benchmark_candidates_auto_prioritizes_native_mtp_for_mtp_targets() {
     let prepared = prepared_plan_fixture("/tmp/Qwen3.6-27B-MTP-GGUF.gguf", Vec::new(), Vec::new());
@@ -1194,6 +1284,17 @@ fn trial_startup_failure_scans_plain_serve_logs() {
 }
 
 #[test]
+fn a_trial_waiting_for_a_split_peer_is_a_startup_failure() {
+    let line = format!(
+        r#"{{"level":"WARN","message":"Model big needs 20.2 GB but this node plans on 12.9 GB: {}."}}"#,
+        mesh_llm_events::WAITING_FOR_SPLIT_PEER
+    );
+
+    let error = trial_startup_failure_from_log_line(&line).expect("startup error");
+    assert!(error.starts_with("Model big needs 20.2 GB"), "{error}");
+}
+
+#[test]
 fn metrics_schema_default_is_non_streaming_historical() {
     assert_eq!(
         TuneBenchmarkMetricsSchema::default(),
@@ -1393,4 +1494,34 @@ fn tune_trial_request_routes_to_batched_mtp_verify_not_serial_fallback() {
         TuneMtpVerifyPath::Serial,
         "legacy model:auto form is force-routed through hooks to the serial fallback"
     );
+}
+
+#[test]
+fn trial_http_client_builds() {
+    trial::trial_http_client(std::time::Duration::from_secs(1)).unwrap();
+}
+
+// SSL_CERT_FILE and SSL_CERT_DIR point the system root loading at an empty
+// file and directory, as on a Linux host without a CA bundle.
+#[test]
+fn trial_http_client_builds_without_a_ca_bundle() {
+    let temp = tempfile::tempdir().unwrap();
+    let empty_file = temp.path().join("empty.pem");
+    std::fs::write(&empty_file, "").unwrap();
+    let empty_dir = temp.path().join("certs");
+    std::fs::create_dir(&empty_dir).unwrap();
+    let test = "gpus::tune::benchmark::tests::trial_http_client_builds";
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env("SSL_CERT_FILE", &empty_file)
+        .env("SSL_CERT_DIR", &empty_dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{test} failed without a CA bundle:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "{test} did not run:\n{stdout}");
 }

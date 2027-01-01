@@ -2,8 +2,8 @@
 //!
 //! The launcher runs `mesh-llm client --auto` as a child process. The child
 //! joins the mesh the user asked for: the top-level joining flags
-//! (`--mesh-discovery-mode`, `--join`, `--join-file`) and `--config` are passed
-//! on to it.
+//! (`--mesh-discovery-mode`, `--discover`, `--join`, `--join-file`) and
+//! `--config` are passed on to it.
 use std::ffi::OsString;
 use std::io::Write;
 use std::net::Ipv4Addr;
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use super::ModelInventory;
 use anyhow::{Context, Result, bail};
-use mesh_llm_cli::JoiningOptions;
+use mesh_llm_cli::{JoiningOptions, MeshDiscoveryMode};
 use tokio::net::TcpStream;
 
 /// The launcher's top-level flags that also apply to the node it starts.
@@ -23,7 +23,39 @@ pub struct BackgroundNodeOptions<'a> {
     pub config: Option<&'a Path>,
 }
 
+impl BackgroundNodeOptions<'_> {
+    /// The given flags that a node which already runs does not take over. The
+    /// default discovery mode looks the same whether it was given or not.
+    pub(super) fn flags_for_a_new_node(&self) -> Vec<&'static str> {
+        [
+            ("--config", self.config.is_some()),
+            ("--join", !self.joining.join.is_empty()),
+            ("--join-file", !self.joining.join_file.is_empty()),
+            (
+                "--mesh-discovery-mode",
+                self.joining.mesh_discovery_mode != MeshDiscoveryMode::Nostr,
+            ),
+            ("--discover", self.joining.discover.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, given)| given.then_some(flag))
+        .collect()
+    }
+}
+
+/// How long the node a launcher starts has to live.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NodeLifetime {
+    /// As long as the agent that runs in this terminal.
+    Terminal,
+    /// Past the launcher, for an agent with a window of its own.
+    BeyondTerminal,
+}
+
 /// Start the background node with [`client_args`].
+///
+/// Windows ends the programs of a console when its window closes. A node that
+/// lives beyond the terminal gets a console of its own there, without a window.
 ///
 /// Its output is discarded, so a config it would refuse is reported here. Only
 /// the node itself checks the settings of a plugin against the plugin's schema.
@@ -31,16 +63,20 @@ pub(super) fn spawn(
     port: u16,
     console_port: Option<u16>,
     options: BackgroundNodeOptions<'_>,
+    lifetime: NodeLifetime,
 ) -> Result<Child> {
     mesh_llm_config::ensure_explicit_config_exists(options.config)?;
     mesh_llm_config::load_config(options.config)?;
     let exe = std::env::current_exe().unwrap_or_else(|_| "mesh-llm".into());
-    Command::new(&exe)
-        .args(client_args(port, console_port, options))
+    let mut node = Command::new(&exe);
+    node.args(client_args(port, console_port, options))
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("Failed to start mesh-llm node")
+        .stderr(Stdio::null());
+    if lifetime == NodeLifetime::BeyondTerminal {
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut node, 0x0800_0000); // CREATE_NO_WINDOW
+    }
+    node.spawn().context("Failed to start mesh-llm node")
 }
 
 /// The console port of a node that is started without `--console`.
@@ -123,7 +159,8 @@ async fn another_node_starts(console_port: Option<u16>) -> bool {
 ///
 /// The discovery mode is always passed, so the child never falls back to its
 /// own default. `--auto` stays next to a join token: with a token configured,
-/// the runtime skips discovery and joins with the token.
+/// the runtime skips discovery and joins with the token. It stays next to
+/// `--discover=<name>` too: the name then picks the mesh the child joins.
 pub(super) fn client_args(
     port: u16,
     console_port: Option<u16>,
@@ -146,6 +183,12 @@ pub(super) fn client_args(
     let joining = options.joining;
     args.push("--mesh-discovery-mode".into());
     args.push(joining.mesh_discovery_mode.as_str().into());
+    // `--discover` takes its mesh name only after `=`.
+    match joining.discover.as_deref() {
+        Some("") => args.push("--discover".into()),
+        Some(name) => args.push(format!("--discover={name}").into()),
+        None => {}
+    }
     for token in &joining.join {
         args.push("--join".into());
         args.push(token.into());

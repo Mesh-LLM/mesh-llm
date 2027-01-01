@@ -325,7 +325,9 @@ impl DownloadProgress {
     }
 }
 
-fn cli_download_progress(json_output: bool) -> Option<NativeRuntimeDownloadProgressCallback> {
+pub(crate) fn cli_download_progress(
+    json_output: bool,
+) -> Option<NativeRuntimeDownloadProgressCallback> {
     if json_output {
         return None;
     }
@@ -577,6 +579,7 @@ mod tests {
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,
                 min_glibc: None,
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,
@@ -596,6 +599,7 @@ mod tests {
             arch: "aarch64".to_string(),
             target_triple: None,
             glibc_version: Some("2.39".to_string()),
+            cpu_features: None,
             available_flavors: std::collections::BTreeSet::from([
                 skippy_native_runtime::NativeRuntimeBackendKind::Cpu,
                 skippy_native_runtime::NativeRuntimeBackendKind::Cuda,
@@ -672,6 +676,7 @@ mod tests {
                     arch: std::env::consts::ARCH.to_string(),
                     target: None,
                     min_glibc: None,
+                    cpu_variants: Vec::new(),
                 },
                 backend: NativeRuntimeBackend::cpu(),
                 rank: 0,
@@ -701,6 +706,7 @@ mod tests {
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,
                 min_glibc: None,
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,

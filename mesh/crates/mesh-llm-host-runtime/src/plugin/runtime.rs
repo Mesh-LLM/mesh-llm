@@ -3,6 +3,7 @@ pub(crate) mod default_plugin_policy;
 mod request;
 mod request_dispatch;
 
+use super::batch_file::with_its_program;
 use super::config::{ExternalPluginSpec, PluginHostMode};
 use super::plugin_manifest_overview;
 use super::support::{PluginTimeout, plugin_error, serialize_params, summarize_capabilities};
@@ -16,13 +17,14 @@ use crate::runtime_data::RuntimeDataProducer;
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin::{MeshVisibility, STARTUP_DISABLED_ERROR_CODE};
 use mesh_llm_system::program::launchable_program;
+use process_wrap::tokio::ChildWrapper;
 use rmcp::model::{InitializeRequestParams, ServerConfig};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 mod connection_wait;
@@ -104,10 +106,13 @@ pub(crate) struct PluginRuntime {
     /// Whether this generation's manifest declares `inference_observation`;
     /// meaningful once `status_declaration` is no longer pending.
     pub(crate) declares_inference_observation: bool,
-    pub(crate) _child: Option<Child>,
+    pub(crate) _child: Option<Box<dyn ChildWrapper>>,
     connection_task: tokio::task::JoinHandle<()>,
     pub(crate) outbound_tx: mpsc::Sender<proto::Envelope>,
     pub(crate) pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<proto::Envelope>>>>>,
+    /// The only sender for this generation. Keep it last so the channel
+    /// closes after the connection join, pending replies and child teardown.
+    lifetime: tokio::sync::watch::Sender<()>,
 }
 
 type PendingResponses = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<proto::Envelope>>>>>;
@@ -308,8 +313,12 @@ impl ExternalPlugin {
         child
     }
 
-    fn spawn_child_process(&self, endpoint: &str, transport: &str) -> Result<Child> {
-        self.configured_child_command(endpoint, transport)
+    fn spawn_child_process(
+        &self,
+        endpoint: &str,
+        transport: &str,
+    ) -> Result<Box<dyn ChildWrapper>> {
+        with_its_program(self.configured_child_command(endpoint, transport))
             .spawn()
             .with_context(|| {
                 format!(
@@ -322,7 +331,7 @@ impl ExternalPlugin {
     async fn await_plugin_connection(
         &self,
         listener: LocalListener,
-        child: &mut Child,
+        child: &mut dyn ChildWrapper,
     ) -> Result<LocalStream> {
         let stream = tokio::time::timeout(
             self.spec.startup.connect_timeout(),
@@ -339,13 +348,13 @@ impl ExternalPlugin {
 
     async fn install_runtime(
         &self,
-        child: Option<Child>,
+        child: Option<Box<dyn ChildWrapper>>,
         stream: LocalStream,
     ) -> Result<(u64, mpsc::Sender<proto::Envelope>, PendingResponses)> {
         let managed_models = super::model_assets::managed_models_from_env(&self.spec.env)?;
         let authenticated_peer = socket_auth::is_authenticated(
             &stream,
-            child.as_ref().and_then(Child::id),
+            child.as_ref().and_then(|child| child.id()),
             self.in_process.is_some(),
         );
         self.authenticated_peer
@@ -381,6 +390,7 @@ impl ExternalPlugin {
             connection_task,
             outbound_tx,
             pending: pending.clone(),
+            lifetime: tokio::sync::watch::Sender::new(()),
         });
         Ok((generation, outbound_tx_for_init, pending))
     }
@@ -420,6 +430,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
                         mesh_llm_plugin::host_capabilities::STAGE_SESSION.to_string(),
                         mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
+                        mesh_llm_plugin::host_capabilities::VIRTUAL_MODEL_DECISIONS.to_string(),
                         mesh_llm_plugin::host_capabilities::WELL_KNOWN.to_string(),
                         mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
@@ -670,7 +681,9 @@ impl ExternalPlugin {
         let mut child = self.spawn_child_process(&endpoint, transport)?;
         self.summary.lock().await.pid = child.id();
 
-        let stream = self.await_plugin_connection(listener, &mut child).await?;
+        let stream = self
+            .await_plugin_connection(listener, child.as_mut())
+            .await?;
         self.install_runtime(Some(child), stream).await
     }
 
@@ -1016,6 +1029,27 @@ impl ExternalPlugin {
         tracker: Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
     ) {
         let _ = self.observed_models.set(tracker);
+    }
+
+    /// Check the discovered address against the live manifest while the
+    /// runtime lock pins the generation that published it.
+    pub(super) async fn chat_worker(
+        &self,
+        route: &super::InferenceEndpointRoute,
+    ) -> Option<super::inference_routing::ChatWorker> {
+        let runtime = self.runtime.lock().await;
+        let worker = runtime.as_ref().filter(|worker| worker.started)?;
+        let manifest = self.manifest.lock().await;
+        manifest.as_ref()?.endpoints.iter().find(|endpoint| {
+            endpoint.kind == proto::EndpointKind::Inference as i32
+                && endpoint.endpoint_id == route.endpoint_id
+                && endpoint.protocol == route.protocol
+                && endpoint.address.as_deref() == Some(route.address.as_str())
+        })?;
+        Some(super::inference_routing::ChatWorker {
+            generation: worker.generation,
+            stopped: worker.lifetime.subscribe(),
+        })
     }
 
     pub(crate) async fn current_generation(&self) -> Option<u64> {

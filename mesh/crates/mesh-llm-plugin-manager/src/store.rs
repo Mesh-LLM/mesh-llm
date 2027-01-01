@@ -517,12 +517,17 @@ impl PluginStore {
         }
         let _lock = self.lock_mutations()?;
         let metadata = self.load(name).ok();
+        if let Some(parent) = metadata
+            .as_ref()
+            .and_then(|metadata| metadata.install_path.parent())
+        {
+            crate::placement::remove_stale_backups(parent, name);
+        }
+        crate::placement::remove_stale_backups(&self.root.join("installed"), name);
         if let Some(metadata) = metadata
             && metadata.install_path.exists()
         {
-            fs::remove_dir_all(&metadata.install_path).with_context(|| {
-                format!("delete plugin install {}", metadata.install_path.display())
-            })?;
+            crate::placement::discard_installed_tree(&metadata.install_path)?;
         }
         let plugin_dir = self.plugin_dir(name);
         if plugin_dir.exists() {
@@ -807,6 +812,114 @@ mod tests {
         store.delete("blackboard").unwrap();
         assert!(store.list().unwrap().is_empty());
         assert!(!install_path.exists());
+    }
+
+    // When the install cannot be moved aside, the delete fails with the
+    // install whole: every file is still there and the metadata stays.
+    #[cfg(windows)]
+    #[test]
+    fn delete_keeps_the_install_whole_when_it_cannot_be_moved_aside() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        let install_path = temp.path().join("installed").join("demo");
+        std::fs::create_dir_all(&install_path).unwrap();
+        std::fs::write(install_path.join("data.txt"), b"keep").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0x1 | 0x2)
+            .open(install_path.join("data.txt"))
+            .unwrap();
+        let mut metadata = metadata("demo");
+        metadata.install_path = install_path.clone();
+        store.save(&metadata).unwrap();
+
+        let result = store.delete("demo");
+
+        assert!(
+            result.is_err(),
+            "a file that blocks the move blocks the delete"
+        );
+        assert_eq!(
+            std::fs::read(install_path.join("data.txt")).unwrap(),
+            b"keep"
+        );
+        assert!(store.load("demo").is_ok(), "the metadata stays recorded");
+        let leftovers: Vec<_> = std::fs::read_dir(temp.path().join("installed"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers, ["demo"], "nothing is moved aside");
+
+        drop(held);
+        store.delete("demo").unwrap();
+        assert!(store.list().unwrap().is_empty());
+        assert!(!install_path.exists());
+    }
+
+    // Windows keeps a running executable from being deleted, but the install
+    // can be moved aside: the plugin is gone, and what is left of the
+    // executable is removed by the next delete once it has exited.
+    #[cfg(windows)]
+    #[test]
+    fn delete_moves_aside_a_running_executable_for_an_earlier_delete_to_remove() {
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        let install_path = temp.path().join("installed").join("demo");
+        std::fs::create_dir_all(&install_path).unwrap();
+        std::fs::write(install_path.join("data.txt"), b"keep").unwrap();
+        let system_root = std::env::var_os("SystemRoot").expect("SystemRoot is set on Windows");
+        let exe = install_path.join("demo.exe");
+        std::fs::copy(Path::new(&system_root).join(r"System32\PING.EXE"), &exe).unwrap();
+        let mut running = std::process::Command::new(&exe)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut metadata = metadata("demo");
+        metadata.install_path = install_path.clone();
+        store.save(&metadata).unwrap();
+
+        store.delete("demo").unwrap();
+
+        assert!(store.list().unwrap().is_empty());
+        assert!(!install_path.exists(), "the install path is free again");
+        let leftovers: Vec<_> = std::fs::read_dir(temp.path().join("installed"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers.len(), 1, "{leftovers:?}");
+        let discarded = temp.path().join("installed").join(&leftovers[0]);
+        assert!(discarded.join("demo").join("demo.exe").exists());
+
+        running.kill().unwrap();
+        running.wait().unwrap();
+        store.delete("demo").unwrap();
+        assert!(!discarded.exists(), "the next delete removes what was left");
+    }
+
+    #[test]
+    fn delete_removes_a_tree_moved_aside_by_an_earlier_delete() {
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        let install_root = temp.path().join("installed");
+        let install_path = install_root.join("demo");
+        std::fs::create_dir_all(&install_path).unwrap();
+        std::fs::write(install_path.join("demo.exe"), b"binary").unwrap();
+        // What a delete of a running plugin leaves after the executable exits.
+        let leftover = install_root.join("+discarded-leftover").join("demo");
+        std::fs::create_dir_all(leftover.parent().unwrap()).unwrap();
+        std::fs::rename(&install_path, &leftover).unwrap();
+        let mut metadata = metadata("demo");
+        metadata.install_path = install_path.clone();
+        store.save(&metadata).unwrap();
+
+        store.delete("demo").unwrap();
+
+        assert!(store.list().unwrap().is_empty());
+        assert!(!install_root.join("+discarded-leftover").exists());
     }
 
     #[test]

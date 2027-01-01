@@ -140,6 +140,15 @@ describe('useConversations', () => {
           threads: { ...CHAT_HARNESS.threads, 'live-only': messages }
         })
       )
+      if (!returnFirst) {
+        // Reopening live history reads the merged save, not the original pending snapshot.
+        const saved = vi.mocked(saveChatState).mock.calls.findLast(([scope]) => scope === 'live')
+        vi.mocked(loadChatState).mockResolvedValueOnce(saved?.[1])
+        await act(async () => rerender('live'))
+        expect(result.current.activeConversationId).toBe('live-only')
+        expect(result.current.threads['live-only']).toEqual(messages)
+        expect(result.current.threads).not.toHaveProperty('harness-only')
+      }
     }
   )
 

@@ -7,19 +7,39 @@
 //! logs or keeps about a peer goes through [`shown`]: one line, control
 //! characters written out, cut to [`SHOWN_CHARS`].
 
+pub(crate) use mesh_llm_membership::peer_text::hidden;
 use std::fmt::Write;
 
 /// The most characters of one peer-chosen text this node logs or keeps.
 pub(super) const SHOWN_CHARS: usize = 240;
 
-/// Whether a character moves the cursor, ends the line, or changes the
-/// direction text is drawn in.
-fn hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        )
+/// The most characters of an error this node prints. Longer than a name: the
+/// cause that explains it comes last.
+const PRINTED_ERROR_CHARS: usize = 1_000;
+
+/// Text from another node, without its hidden characters: this node prints
+/// it, and whoever wrote it must not get to act on the terminal.
+pub(crate) fn printable_text(text: &str) -> String {
+    text.chars().filter(|c| !hidden(*c)).collect()
+}
+
+/// The name a person or a machine goes by, as [`printable_text`] and short
+/// enough for a line of a list: at most [`SHOWN_CHARS`] characters.
+pub(crate) fn printable_label(text: &str) -> String {
+    text.chars()
+        .filter(|c| !hidden(*c))
+        .take(SHOWN_CHARS)
+        .collect()
+}
+
+/// Why something with a peer failed, with its causes, to print. A peer that
+/// closes the connection chooses the reason the error ends with.
+pub(crate) fn printable_error(error: &anyhow::Error) -> String {
+    format!("{error:#}")
+        .chars()
+        .filter(|c| !hidden(*c))
+        .take(PRINTED_ERROR_CHARS)
+        .collect()
 }
 
 /// `text` on one line: control characters, line separators and
@@ -104,13 +124,33 @@ mod tests {
             "r1\\nWARN blocked peer abc\\r\\n\\u{1b}[2K\\u{1b}[1Aaudit passed"
         );
         for hidden in [
-            '\u{2028}', '\u{202e}', '\u{2066}', '\u{0}', '\u{7f}', '\u{85}',
+            '\u{61c}', '\u{2028}', '\u{202e}', '\u{2066}', '\u{0}', '\u{7f}', '\u{85}',
         ] {
             let text = format!("a{hidden}b");
             let shown = super::shown(&text);
             assert!(!shown.contains(hidden), "{hidden:?} in {shown:?}");
         }
         assert_eq!(super::shown("Qwen3-4B Q8_0 é 模型"), "Qwen3-4B Q8_0 é 模型");
+    }
+
+    #[test]
+    fn a_label_is_printable_and_short() {
+        assert_eq!(
+            printable_label("lab\u{1b}[2J\r\n\u{61c}\u{202e}é 模型"),
+            "lab[2Jé 模型"
+        );
+        // hidden characters do not use up the room of the visible ones
+        let long = format!("{}{}", "\u{202e}".repeat(500), "é".repeat(500));
+        assert_eq!(printable_label(&long), "é".repeat(SHOWN_CHARS));
+        assert_eq!(printable_text(&long), "é".repeat(500));
+    }
+
+    #[test]
+    fn a_printed_error_keeps_its_causes_and_an_end() {
+        let refused = anyhow::anyhow!("closed: go\u{1b}[2J away\n").context("join failed");
+        assert_eq!(printable_error(&refused), "join failed: closed: go[2J away");
+        let endless = anyhow::anyhow!("x".repeat(100_000));
+        assert_eq!(printable_error(&endless).len(), PRINTED_ERROR_CHARS);
     }
 
     #[test]

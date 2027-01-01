@@ -50,9 +50,10 @@ pub(crate) fn preferred_context_budget(
     body: Option<&Value>,
     required_tokens: Option<u32>,
 ) -> Option<u32> {
-    let allowance = media::allowance_tokens(body?);
-    let allowance = u32::try_from(allowance).unwrap_or(u32::MAX);
-    (allowance > 0).then_some(required_tokens?.saturating_add(allowance))
+    mesh_llm_routing::context::media::preferred_context_budget(
+        required_tokens,
+        mesh_llm_types::router::message_content_parts(body?),
+    )
 }
 
 enum BatchBudget {

@@ -34,7 +34,7 @@ mod lifecycle_typed_frontend_live_tests;
 #[path = "ingress/local_response_headers_tests.rs"]
 mod local_response_headers_tests;
 mod missing_model;
-pub(super) mod plugin_gpu_handoff;
+pub(crate) mod plugin_gpu_handoff;
 #[cfg(test)]
 #[path = "ingress/private_scope_tests.rs"]
 mod private_scope_tests;
@@ -362,34 +362,10 @@ async fn resolve_auto_routed_model(
 
     automatic::warn_if_deprecated_alias(request.model_name.as_deref());
 
-    let mode = body_json.map_or(
-        automatic::ServingMode::SingleModel(automatic::SingleModelReason::NonChatRequest),
-        |body| {
-            automatic::serving_mode(automatic::AutomaticRequest {
-                model: request.model_name.as_deref(),
-                // The forwarded path: `/v1/responses` has already been normalised onto
-                // chat completions by this point, so it stays plugin override-eligible.
-                path: &request.path,
-                body,
-            })
-        },
-    );
-    match mode {
-        // Preserve the directive only for an explicitly installed virtual-model plugin.
-        automatic::ServingMode::PluginOverride if plugin_override_available => {
-            return AutoRouteResolution::Continue {
-                effective_model: Some(automatic::DIRECTIVE.to_string()),
-            };
-        }
-        automatic::ServingMode::PluginOverride => tracing::debug!(
-            "automatic routing: plugin override is unavailable; serving from a single model"
-        ),
-        // Single-model mode falls through to the capability-, readiness- and
-        // affinity-aware selection below.
-        automatic::ServingMode::SingleModel(reason) => tracing::debug!(
-            reason = reason.as_str(),
-            "automatic routing: serving from a single model"
-        ),
+    if should_route_via_plugin_override(request, body_json, plugin_override_available) {
+        return AutoRouteResolution::Continue {
+            effective_model: Some(automatic::DIRECTIVE.to_string()),
+        };
     }
 
     let media = workload_routing::request_media(&request.client_path, body_json);
@@ -411,6 +387,67 @@ async fn resolve_auto_routed_model(
         Err(resolution) => return resolution,
     };
 
+    let effective_model = select_ingress_auto_model(
+        node,
+        targets,
+        request,
+        descriptors,
+        &available,
+        body_json,
+        &media,
+        affinity,
+    )
+    .await;
+
+    AutoRouteResolution::Continue { effective_model }
+}
+
+fn should_route_via_plugin_override(
+    request: &proxy::BufferedHttpRequest,
+    body_json: Option<&serde_json::Value>,
+    plugin_override_available: bool,
+) -> bool {
+    let mode = body_json.map_or(
+        automatic::ServingMode::SingleModel(automatic::SingleModelReason::NonChatRequest),
+        |body| {
+            automatic::serving_mode(automatic::AutomaticRequest {
+                model: request.model_name.as_deref(),
+                // The forwarded path: `/v1/responses` has already been normalised onto
+                // chat completions by this point, so it stays plugin override-eligible.
+                path: &request.path,
+                body,
+            })
+        },
+    );
+    match mode {
+        automatic::ServingMode::PluginOverride if plugin_override_available => true,
+        automatic::ServingMode::PluginOverride => {
+            tracing::debug!(
+                "automatic routing: plugin override is unavailable; serving from a single model"
+            );
+            false
+        }
+        automatic::ServingMode::SingleModel(reason) => {
+            tracing::debug!(
+                reason = reason.as_str(),
+                "automatic routing: serving from a single model"
+            );
+            false
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn select_ingress_auto_model(
+    node: &mesh::Node,
+    targets: &election::ModelTargets,
+    request: &proxy::BufferedHttpRequest,
+    descriptors: &[crate::mesh::ServedModelDescriptor],
+    available: &[router::RoutingCandidate<'_>],
+    body_json: Option<&serde_json::Value>,
+    media: &router::MediaRequirements,
+    affinity: &affinity::AffinityRouter,
+) -> Option<String> {
     let classification = body_json.map_or(
         router::Classification {
             needs_tools: false,
@@ -418,13 +455,70 @@ async fn resolve_auto_routed_model(
         },
         router::classify,
     );
-
-    let effective_model = router::pick_model_classified(&classification, &available).map(|name| {
-        tracing::info!("router: tools={} → {name}", classification.needs_tools);
-        name.to_string()
+    let eligible = super::specialist_routing::filter_candidates_for_routing_headers(
+        node,
+        Some(targets),
+        request,
+        available,
+    )
+    .await;
+    let session_key = workload_routing::supports_generation_affinity(&request.client_path)
+        .then(|| affinity::auto_model_session_key(body_json))
+        .flatten();
+    let cached_general = session_key.and_then(|key| {
+        let cached = affinity.lookup_auto_model(key)?;
+        if router::pinned_model_fits(&classification, &eligible, &cached)
+            && eligible
+                .iter()
+                .any(|cand| cand.name == cached && !cand.is_specialist())
+        {
+            Some(cached)
+        } else {
+            affinity.forget_auto_model(key);
+            None
+        }
     });
 
-    AutoRouteResolution::Continue { effective_model }
+    if !eligible.iter().any(router::RoutingCandidate::is_specialist)
+        && let Some(model) = cached_general
+    {
+        return Some(model);
+    }
+
+    let baseline_model = cached_general.or_else(|| {
+        router::pick_model_classified(&classification, &eligible).map(|name| {
+            tracing::info!("router: tools={} → {name}", classification.needs_tools);
+            name.to_string()
+        })
+    })?;
+
+    let pre_route = Box::pin(super::specialist_routing::select_specialist_or_general(
+        node,
+        Some(targets),
+        request,
+        descriptors,
+        &eligible,
+        &baseline_model,
+        classification.needs_tools,
+        media.has_media,
+    ))
+    .await;
+
+    super::specialist_routing::record_selected_specialty(
+        request.exchange_seq,
+        &pre_route.selected_model,
+        pre_route.selected_specialty,
+    );
+
+    if let Some(key) = session_key
+        && available
+            .iter()
+            .any(|cand| cand.name == pre_route.general_model && !cand.is_specialist())
+    {
+        affinity.remember_auto_model(key, &pre_route.general_model);
+    }
+
+    Some(pre_route.selected_model)
 }
 
 /// Check workload-aware ingress readiness, including remote and local-startup fallbacks.
@@ -621,6 +715,7 @@ enum RemoteMeshRoute {
 /// in the candidate set -- the caller must fail closed, never substitute.
 /// Under the trust policy `trust` of a request on `path`, only the hosts
 /// that qualify right now are candidates.
+#[cfg(test)]
 async fn resolve_remote_mesh_route(
     ctx: &IngressRouteContext<'_>,
     model_name: &str,
@@ -629,6 +724,19 @@ async fn resolve_remote_mesh_route(
     trust: crate::network::request_trust::RequestTrust,
     path: &str,
 ) -> RemoteMeshRoute {
+    resolve_remote_mesh_route_with_specialty(ctx, model_name, target, excluded, trust, path, None)
+        .await
+}
+
+async fn resolve_remote_mesh_route_with_specialty(
+    ctx: &IngressRouteContext<'_>,
+    model_name: &str,
+    target: Option<iroh::EndpointId>,
+    excluded: &[iroh::EndpointId],
+    trust: crate::network::request_trust::RequestTrust,
+    path: &str,
+    required_specialty: Option<&mesh::ModelSpecialty>,
+) -> RemoteMeshRoute {
     let mut remote_hosts: Vec<iroh::EndpointId> = ctx
         .node
         .hosts_for_model(model_name)
@@ -636,6 +744,21 @@ async fn resolve_remote_mesh_route(
         .into_iter()
         .filter(|id| !excluded.contains(id))
         .collect();
+    if let Some(specialty) = required_specialty {
+        let capable = workload_routing::specialty_capable_targets(
+            ctx.node,
+            model_name,
+            path,
+            Some(specialty),
+            remote_hosts
+                .iter()
+                .copied()
+                .map(election::InferenceTarget::Remote)
+                .collect(),
+        )
+        .await;
+        remote_hosts.retain(|id| capable.contains(&election::InferenceTarget::Remote(*id)));
+    }
     // A private request: these hosts were found after the ingress snapshot,
     // so they get its split check too.
     if mesh::current_private_scope().is_some() {
@@ -1396,7 +1519,7 @@ fn handle_api_proxy_connection(
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
-    requested_by: Option<iroh::EndpointId>,
+    requested_by: Option<mesh::pre_admission::HttpCaller>,
 ) -> impl std::future::Future<Output = ()> + Send {
     Box::pin(handle_api_proxy_connection_inner(
         node,
@@ -1434,7 +1557,7 @@ async fn handle_api_proxy_connection_inner(
     target_rx: Option<tokio::sync::watch::Receiver<election::ModelTargets>>,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
-    requested_by: Option<iroh::EndpointId>,
+    caller: Option<mesh::pre_admission::HttpCaller>,
 ) {
     let source_addr = tcp_stream.peer_addr().ok();
     // The election snapshot predates any block the operator set since; drop
@@ -1449,16 +1572,20 @@ async fn handle_api_proxy_connection_inner(
     } else {
         super::request_parse::RequestTransforms::Apply
     };
-    let request = match proxy::read_http_request_with_plugin_manager_with_context(
+    let requested_by = caller.as_ref().map(|caller| caller.remote);
+    let mut http_request = None;
+    let request = match super::request_parse::read_ingress_request(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         transforms,
         affinity.response_store(),
+        || http_request = caller.and_then(mesh::pre_admission::HttpCaller::begin_request),
     )
     .await
     {
         Ok(request) => request,
         Err(error) => {
+            drop(http_request);
             let _ = super::parse_failure::send_read_failure(tcp_stream, &error).await;
             return;
         }
@@ -1575,7 +1702,7 @@ pub(crate) async fn handle_remote_http_stream(
     stream: ClientStream,
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
-    remote: iroh::EndpointId,
+    remote: impl Into<mesh::pre_admission::HttpCaller>,
 ) {
     handle_api_proxy_connection(
         node,
@@ -1583,7 +1710,7 @@ pub(crate) async fn handle_remote_http_stream(
         targets,
         affinity,
         crate::runtime::IngressType::RemoteQuicHttp,
-        Some(remote),
+        Some(remote.into()),
     )
     .await;
 }
@@ -1604,6 +1731,7 @@ pub(crate) async fn api_proxy(
     else {
         return;
     };
+    node.record_native_api_listener(listener.ipv4(), port);
 
     loop {
         let (tcp_stream, _addr) = match listener.accept().await {
@@ -1654,6 +1782,7 @@ pub(crate) async fn bootstrap_proxy(
             return;
         }
     };
+    node.record_native_api_listener(listener.ipv4(), port);
     let _ = emit_event(OutputEvent::Info {
         message: format!("API ready (bootstrap): http://localhost:{port}"),
         context: Some("bootstrap_proxy".to_string()),
@@ -1769,3 +1898,7 @@ mod unknown_path;
 #[cfg(test)]
 #[path = "ingress_tests/exclusive_gpu.rs"]
 mod exclusive_gpu;
+
+#[cfg(test)]
+#[path = "ingress_tests/specialist_routing.rs"]
+mod specialist_routing_tests;

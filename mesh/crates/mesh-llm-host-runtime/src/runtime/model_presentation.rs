@@ -56,7 +56,11 @@ pub(super) fn onnx_model_id(source: &str, path: &Path) -> String {
         )
 }
 
-pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[StartupModelPlan]) {
+pub(super) async fn advertise_startup_sources(
+    node: &mesh::Node,
+    models: &[StartupModelPlan],
+    first_is_primary: bool,
+) {
     for (index, model) in models.iter().enumerate() {
         let descriptors = mesh::infer_served_model_descriptors(
             &model.declared_ref,
@@ -65,7 +69,7 @@ pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[Start
             Some(&model.resolved_path),
         );
         for mut descriptor in descriptors {
-            descriptor.identity.is_primary = index == 0;
+            descriptor.identity.is_primary = first_is_primary && index == 0;
             // The upsert replaces the whole descriptor, so a `None` here used
             // to wipe the GGUF-derived metadata (size, arch, quant) and leave
             // the node advertising only the runtime's workload class.
@@ -182,7 +186,7 @@ mod advertisement_tests {
         ];
         let names: Vec<_> = plans.iter().map(|plan| plan.declared_ref.clone()).collect();
         node.set_serving_models(names.clone()).await;
-        advertise_startup_sources(&node, &plans).await;
+        advertise_startup_sources(&node, &plans, true).await;
         node.set_serving_models(names).await;
         let descriptors = node.served_model_descriptors().await;
         assert_eq!(

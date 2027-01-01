@@ -1,9 +1,12 @@
 //! Client-facing chat SSE normalization. Billing watermarks remain on the peer transport.
 use super::normalized_stream_completion::finish_normalized_chat_stream;
 use super::*;
-use crate::network::openai::response::raw_stream_inspector::BodyFraming;
+#[path = "normalized_chat_sse.rs"]
+mod sse;
+use crate::network::openai::response::delivered_count::DeliveredCount;
 use crate::network::openai::response::stream_resume;
 use serde_json::Value;
+use sse::ChatFrames;
 
 fn observe_output_progress(observer: OpenAiRouteObserver<'_>, errored: bool, first: &mut bool) {
     if errored {
@@ -15,39 +18,6 @@ fn observe_output_progress(observer: OpenAiRouteObserver<'_>, errored: bool, fir
         observer.stream_first_token();
         *first = true;
     }
-}
-
-fn frame_data(frame: &str) -> Option<String> {
-    let lines = frame
-        .lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .map(str::trim_start)
-        .collect::<Vec<_>>();
-    (!lines.is_empty()).then(|| lines.join("\n"))
-}
-
-/// Append `bytes` to `text`. A character cut by the end of `bytes` waits in
-/// `partial` for the read that completes it; bytes that can never be valid
-/// become U+FFFD.
-fn push_utf8(text: &mut String, partial: &mut Vec<u8>, bytes: &[u8]) {
-    partial.extend_from_slice(bytes);
-    let mut consumed = 0;
-    for chunk in partial.utf8_chunks() {
-        text.push_str(chunk.valid());
-        consumed += chunk.valid().len();
-        let invalid = chunk.invalid();
-        if invalid.is_empty() {
-            continue;
-        }
-        let cut_short = consumed + invalid.len() == partial.len()
-            && std::str::from_utf8(invalid).is_err_and(|error| error.error_len().is_none());
-        if cut_short {
-            break;
-        }
-        text.push(char::REPLACEMENT_CHARACTER);
-        consumed += invalid.len();
-    }
-    partial.drain(..consumed);
 }
 
 fn hold_usage_frame(data: &str, pending: &mut Option<String>) -> bool {
@@ -150,61 +120,6 @@ fn unconfirmed_continuation_result(status_code: u16) -> RouteAttemptResult {
     }
 }
 
-/// How much output the caller received, in completion tokens as far as the
-/// stream shows them. A backend reports exact counts only in usage frames;
-/// between two of them each content frame counts as one token, which is a
-/// lower bound (a frame can carry several tokens).
-#[derive(Debug, Default, Clone, Copy)]
-struct DeliveredCount {
-    content_frames: u64,
-    watermark_tokens: Option<u64>,
-    frames_since_watermark: u64,
-}
-
-impl DeliveredCount {
-    fn observe(&mut self, chunk: &Value) {
-        let has_content = chunk
-            .pointer("/choices/0/delta/content")
-            .and_then(Value::as_str)
-            .is_some_and(|content| !content.is_empty());
-        if has_content {
-            self.content_frames += 1;
-            self.frames_since_watermark += 1;
-        }
-        let usage_only = chunk
-            .get("choices")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty);
-        if usage_only
-            && let Some(tokens) = chunk
-                .pointer("/usage/completion_tokens")
-                .and_then(Value::as_u64)
-        {
-            self.watermark_tokens = Some(tokens);
-            self.frames_since_watermark = 0;
-        }
-    }
-
-    fn tokens(&self) -> u64 {
-        match self.watermark_tokens {
-            Some(tokens) => tokens + self.frames_since_watermark,
-            None => self.content_frames,
-        }
-    }
-
-    /// The delivered completion tokens when the count is exact: a usage
-    /// watermark covered all delivered content, with no content frame after
-    /// it. A frame can carry several tokens, so any frame counting is only
-    /// a lower bound and cannot stand in for a capped request's budget
-    /// check.
-    fn exact_tokens(&self) -> Option<u64> {
-        match self.watermark_tokens {
-            Some(tokens) if self.frames_since_watermark == 0 => Some(tokens),
-            _ => None,
-        }
-    }
-}
-
 /// Note the first chunk's identity and count the output it carried.
 fn track_stream_identity(
     chunk: &Value,
@@ -282,20 +197,34 @@ fn end_after_error(
     if *read_failed { Ok(0) } else { read }
 }
 
+async fn handle_stream_read(
+    read: Result<usize>,
+    upstream_error_seen: bool,
+    read_failed: &mut bool,
+    assembly: &StreamedChatAssembly,
+    tcp_stream: &mut ClientStream,
+    response_capture: &mut Option<crate::logging::OpenAiStreamArtifactCapture>,
+) -> Result<usize> {
+    let result = end_after_error(read, upstream_error_seen, read_failed);
+    if result.is_err() && (!assembly.finished || assembly.multi_choice) {
+        super::close_incomplete_chat(tcp_stream, response_capture).await;
+    }
+    result
+}
+
 /// Whether this attempt's stream can still be handed to another target:
 /// resume is on, no choice has finished, the caller already received
 /// content, and the request's output budget is established. The budget
-/// needs a count the stream established exactly — a usage watermark that
-/// covers all delivered content; frame counting is a lower bound, and a
-/// lower bound cannot prove budget remains, so a capped request without
-/// one is not handed over. Only such a stream may convert a broken read into
-/// an early end; one that cannot be handed over keeps its
-/// read errors so the failure stays visible.
+/// needs a count the backend stated for all delivered content; frame
+/// counting is a lower bound, and a lower bound cannot prove budget
+/// remains, so a capped request without a stated count is not handed over.
+/// Only a stream that can be may convert a broken read into an early end;
+/// any other keeps its read errors so the failure stays visible.
 fn can_hand_off_stream(assembly: &StreamedChatAssembly, delivered: &DeliveredCount) -> bool {
     stream_resume::allowed()
         && assembly.resumable()
         && !assembly.content().is_empty()
-        && stream_resume::budget_left_after_reliable(delivered.exact_tokens())
+        && stream_resume::budget_left_after_reliable(delivered.covering_tokens())
 }
 
 /// With another target left and content already sent, hand what the caller
@@ -433,16 +362,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
-    let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
-    framing.feed(&probe.buffered[parsed.header_end..], |_| {});
+    let mut frames = ChatFrames::new(parsed.chunked, parsed.content_length);
+    frames.feed(&probe.buffered[parsed.header_end..]);
     let mut read_failed = false;
-    let mut carry = String::new();
-    let mut partial_char = Vec::new();
-    push_utf8(
-        &mut carry,
-        &mut partial_char,
-        &probe.buffered[parsed.header_end..],
-    );
     let mut state = ChatStreamNormalizationState::default();
     let mut assembly = initial_assembly(continuation.as_ref());
     let mut observed_usage = None;
@@ -470,14 +392,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     let mut first_chunk_seen = false;
     let mut upstream_error_seen = false;
     loop {
-        let mut processed = 0usize;
-        while let Some(frame_end_rel) = carry[processed..].find("\n\n") {
-            let frame_end = processed + frame_end_rel;
-            let frame = &carry[processed..frame_end];
-            processed = frame_end + 2;
-            let Some(data) = frame_data(frame) else {
-                continue;
-            };
+        while let Some(data) = frames.next_data()? {
             if data == "[DONE]" {
                 done_seen = true;
                 flush_pending_usage(tcp_stream, &mut response_capture, &mut pending_usage).await?;
@@ -492,17 +407,18 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
                 upstream_error_seen = true;
                 flush_pending_usage(tcp_stream, &mut response_capture, &mut pending_usage).await?;
             }
-            if let Some(usage) = parse_token_usage_from_json_body(data.as_bytes()) {
-                observed_usage = Some(usage);
-            }
-            observed_cache_cost =
-                observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let normalized = state.normalize_data(&data);
             ingest_frame(
                 &normalized,
                 &mut assembly,
                 resume_tracked.then_some((&mut identity, &mut delivered)),
             );
+            let normalized = stream_resume::without_requested_count(normalized);
+            // Keep the latest usage report and the first advertised cache cost.
+            observed_usage =
+                parse_token_usage_from_json_body(normalized.as_bytes()).or(observed_usage);
+            observed_cache_cost =
+                observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let Some(normalized) = continue_chunk(normalized, continuation.as_ref()) else {
                 continue;
             };
@@ -516,9 +432,6 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             write_captured_sse_event(tcp_stream, &mut response_capture, None, &normalized).await?;
             observe_output_progress(route_observer, upstream_error_seen, &mut first_chunk_seen);
         }
-        if processed > 0 {
-            carry = carry[processed..].to_string();
-        }
 
         if done_seen {
             break;
@@ -527,15 +440,19 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         let mut chunk = [0u8; 8192];
         let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);
         let read = read_resumable(reader, &mut chunk, resumable).await;
-        let n = end_after_error(read, upstream_error_seen, &mut read_failed)?;
+        let n = handle_stream_read(
+            read,
+            upstream_error_seen,
+            &mut read_failed,
+            &assembly,
+            tcp_stream,
+            &mut response_capture,
+        )
+        .await?;
         if n == 0 {
             break;
         }
-        framing.feed(&chunk[..n], |_| {});
-        push_utf8(&mut carry, &mut partial_char, &chunk[..n]);
-        if carry.contains('\r') {
-            carry = carry.replace("\r\n", "\n");
-        }
+        frames.feed(&chunk[..n]);
     }
 
     // Truncated with another target left: keep the caller's stream open and
@@ -562,7 +479,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     finish_normalized_chat_stream(
         tcp_stream,
         route_observer,
-        (done_seen, upstream_error_seen, framing.is_cut(read_failed)),
+        (done_seen, upstream_error_seen, frames.is_cut(read_failed)),
         response_capture,
         &assembly,
         observed_usage,
@@ -577,6 +494,7 @@ mod tests {
     use crate::logging::{
         LoggingService, OpenAiLifecycleAttachment, RawMeshLifecycleOwners, RawMeshRequestLifecycle,
     };
+    use crate::network::openai::request_normalize::ResponseAdapter;
     use crate::network::openai::response::common::RelayIoError;
     use crate::network::openai::response::stream_resume::with_stream_resume;
     use mesh_llm_events::logging::events::LifecycleEvent;
@@ -696,6 +614,7 @@ mod tests {
         let (wire, result) = relay(body, RequestId::new()).await;
         assert!(result.is_err());
         assert_eq!(wire.matches("\"usage\"").count(), 1);
+        assert!(!wire.contains("upstream_stream_incomplete"));
         assert!(!wire.contains("[DONE]"));
     }
 
@@ -746,36 +665,6 @@ mod tests {
 
     fn chunk(content: &str) -> Value {
         json!({"id":"c","choices":[{"index":0,"delta":{"content":content},"finish_reason":null}]})
-    }
-
-    #[test]
-    fn delivered_tokens_count_from_the_last_usage_watermark() {
-        let mut delivered = DeliveredCount::default();
-        delivered.observe(&chunk("1"));
-        delivered.observe(&chunk("2"));
-        assert_eq!(delivered.tokens(), 2);
-        // A frame carried several tokens: the watermark knows.
-        delivered.observe(&json!({"choices":[],"usage":{"completion_tokens":5}}));
-        assert_eq!(delivered.tokens(), 5);
-        delivered.observe(&chunk("3"));
-        assert_eq!(delivered.tokens(), 6);
-        assert_eq!(delivered.content_frames, 3);
-    }
-
-    #[test]
-    fn only_a_watermark_covering_all_content_is_an_exact_count() {
-        // No watermark yet: every frame count is a lower bound.
-        let mut delivered = DeliveredCount::default();
-        delivered.observe(&chunk("one"));
-        assert_eq!(delivered.exact_tokens(), None);
-        // The watermark covers the content before it — until more comes.
-        delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 3}}));
-        assert_eq!(delivered.exact_tokens(), Some(3));
-        delivered.observe(&chunk("two"));
-        assert_eq!(delivered.exact_tokens(), None);
-        // A new watermark covering everything is exact again.
-        delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 4}}));
-        assert_eq!(delivered.exact_tokens(), Some(4));
     }
 
     #[test]
@@ -935,6 +824,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sse_limit_applies_to_one_frame_and_excludes_its_delimiter() {
+        let limit = 8 * 1024 * 1024;
+        let mut body = String::from(":");
+        body.push_str(&"x".repeat(limit - 1));
+        let (_, result) = relay(format!("{body}\n\ndata: [DONE]\n\n"), RequestId::new()).await;
+        assert!(result.is_ok());
+        let (_, result) = relay(format!("{body}x\n\ndata: [DONE]\n\n"), RequestId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
     async fn a_character_split_between_reads_reaches_the_client_intact() {
         let text = "déjà 你好 🎉";
         let event = json!({"id":"c1","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"content":text},"finish_reason":null}]});
@@ -947,22 +847,6 @@ mod tests {
             result.unwrap();
             assert!(wire.contains(text), "split at byte {split}: {wire}");
         }
-    }
-
-    #[test]
-    fn invalid_bytes_are_replaced_and_do_not_hold_back_the_stream() {
-        let mut text = String::new();
-        let mut partial = Vec::new();
-        push_utf8(&mut text, &mut partial, b"a\xffb\xc3");
-        assert_eq!(
-            (text.as_str(), partial.as_slice()),
-            ("a\u{fffd}b", &b"\xc3"[..])
-        );
-        push_utf8(&mut text, &mut partial, b"(\xf0\x9f");
-        assert_eq!(text, "a\u{fffd}b\u{fffd}(");
-        push_utf8(&mut text, &mut partial, b"\x8e\x89");
-        assert_eq!(text, "a\u{fffd}b\u{fffd}(🎉");
-        assert!(partial.is_empty());
     }
 
     fn result_is_upstream_read_error(result: Result<RouteAttemptResult>) -> bool {
@@ -1001,6 +885,7 @@ mod tests {
             result_is_upstream_read_error(result),
             "a broken read on a spent cap must surface as an upstream read error"
         );
+        assert_eq!(wire.matches("upstream_stream_incomplete").count(), 1);
         assert!(wire.contains("one") && wire.contains("two"));
         assert!(!wire.contains("[DONE]"));
     }
@@ -1096,6 +981,79 @@ mod tests {
         ));
         assert!(wire.contains("partial"));
         assert!(!wire.contains("[DONE]"));
+    }
+
+    /// Relay a complete answer whose content chunk states a count, sent for
+    /// `client_request` as this node forwards it. Returns what the caller
+    /// received and the usage the attempt recorded.
+    async fn relay_counted_answer(
+        client_request: &Value,
+        final_usage: Option<Value>,
+    ) -> (String, Option<TokenUsage>) {
+        let client_request = client_request.to_string();
+        let raw = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{client_request}",
+            client_request.len()
+        );
+        let mut counted = chunk("one two");
+        counted["usage"] = json!({"prompt_tokens":5,"completion_tokens":2,"total_tokens":7});
+        let finish = json!({"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]});
+        let body = [Some(counted), Some(finish), final_usage]
+            .into_iter()
+            .flatten()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect::<String>()
+            + "data: [DONE]\n\n";
+        let (mut client, mut caller) = {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let caller = tokio::net::TcpStream::connect(listener.local_addr().unwrap());
+            let (caller, accepted) = tokio::join!(caller, listener.accept());
+            (ClientStream::from(accepted.unwrap().0), caller.unwrap())
+        };
+        let result = with_stream_resume(async {
+            stream_resume::set_allowed_when(true, raw.as_bytes());
+            stream_resume::with_counts_requested(
+                raw.as_bytes(),
+                ResponseAdapter::OpenAiChatCompletionsStream,
+            );
+            relay_normalized_chat_completion_stream(
+                &mut client,
+                &mut std::io::Cursor::new(body.into_bytes()),
+                probe_of("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"),
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+        })
+        .await;
+        drop(client);
+        let RouteAttemptResult::Delivered { usage, .. } = result.unwrap() else {
+            panic!("the answer was not delivered")
+        };
+        let mut wire = String::new();
+        caller.read_to_string(&mut wire).await.unwrap();
+        (wire, usage)
+    }
+
+    /// The count on a chunk covers part of the answer: it is neither shown to
+    /// a caller that did not ask for it nor recorded as the answer's usage.
+    #[tokio::test]
+    async fn a_requested_count_is_not_the_usage_of_the_answer() {
+        let capped = json!({"stream":true,"max_tokens":40,"messages":[]});
+        let (wire, usage) = relay_counted_answer(&capped, None).await;
+        assert!(
+            wire.contains("one two") && wire.contains("[DONE]"),
+            "{wire}"
+        );
+        assert!(!wire.contains("usage"), "{wire}");
+        assert_eq!(usage, None);
+
+        let total = json!({"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}});
+        let (wire, usage) = relay_counted_answer(&capped, Some(total)).await;
+        assert_eq!(wire.matches("\"usage\"").count(), 1, "{wire}");
+        assert_eq!(usage.unwrap().completion_tokens, Some(3));
     }
 
     fn probe_of(head: &str) -> ResponseProbe {

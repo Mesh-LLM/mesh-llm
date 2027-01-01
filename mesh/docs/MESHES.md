@@ -18,7 +18,7 @@ Publishing discovery information to Nostr makes it public, with or without a
 mesh name. Names help people find meshes; they do not restrict access. Private
 membership requires enforced admission control. Private request routing is a
 separate choice about which nodes may compute a request; see
-[private routing](https://meshllm.cloud/docs/pages/private-routing/).
+[private routing](https://meshllm.cloud/docs/meshes/private-routing/).
 
 These are separate properties; a **join token** (also called an invite token)
 does not by itself mean a mesh is private:
@@ -27,9 +27,10 @@ does not by itself mean a mesh is private:
   `MESH_LLM_JOIN_FILE` supply the same kind of join input. The default
   `invite.token` file is another delivery mechanism. All can target an
   unpublished or published mesh; reading a file does not enable admission control.
-- **Discoverability:** `--publish` advertises a mesh for discovery. A mesh you
-  create without publishing is **unpublished**, not necessarily access-controlled.
-  `--auto` discovers published meshes.
+- **Discoverability:** In Nostr mode, `--publish` advertises a mesh.
+  `--auto` and `--discover=name` search public listings. A serving node using
+  public discovery can take over publishing a missing listing. Omit all
+  three flags to start an unpublished mesh.
 - **Admission:** describe the actual enforced policy, such as owner allowlisting
   or mesh version/build requirements. For a controlled private deployment,
   configure and verify that policy on the participating nodes rather than relying
@@ -54,8 +55,9 @@ token formats, admission behavior, or the existing status enum values.
 mesh-llm serve --auto
 ```
 
-`--auto` discovers published meshes, chooses the best candidate, joins it, and
-starts serving if this machine has usable hardware. With no configured model, a
+Without a configured invite token, `--auto` searches published meshes and
+tries to join a suitable candidate. If no suitable mesh is listed, a serving
+node can start a new one. With no configured model, a
 node with 1 GB to 8 GiB of local model-fit capacity (an 8 GB card counts,
 unless `gpu.host_ram_offload` raises its fit budget past that) offers the
 small-node default, including when it joins an existing mesh. The current default is the CPU-default
@@ -95,7 +97,9 @@ Create an unrestricted mesh:
 mesh-llm serve --model Qwen3-8B-Q4_K_M
 ```
 
-Create a release-attestation-required public mesh:
+To require a release attestation on a public mesh, replace the example signer
+key below with the public key for the releases you trust. Start the node with a
+valid owner keystore.
 
 ```bash
 mesh-llm serve --model Qwen3-8B-Q4_K_M --publish \
@@ -119,10 +123,10 @@ require_release_attestation = true
 release_signer_keys = ["ed25519:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]
 ```
 
-Join via signed bootstrap token:
+Save the signed bootstrap token as `invite.txt` on the joining node.
 
 ```bash
-mesh-llm serve --join <signed-bootstrap-token>
+mesh-llm serve --owner-required --join-file invite.txt
 ```
 
 If a node does not satisfy the certified-build gate, the human-facing outcome is
@@ -164,44 +168,49 @@ signed gossip disabled is rejected; it does not rewrite that mesh's policy or
 migrate its peers.
 
 Strict gossip authenticates who published a record. It does not prove that a
-node is honest, certify its binary, or sign relay-measured latency and merged
-model demand. Release certification remains a separate requirement. In paid
+node is honest, certify its binary, or sign relay-measured latency. Release
+certification remains a separate requirement. In paid
 meshes this prevents unsigned offer substitution in routing; payment terms are
 still independently checked by the payer before payment.
 
-For an API-only participant in this strict mesh, use the same signed token:
+For an API-only participant, save the signed token in `invite.txt` on that machine.
 
 ```bash
-mesh-llm client --join <signed-bootstrap-token>
+mesh-llm client --join-file invite.txt
 ```
 
 <a id="start-a-private-mesh"></a>
 
 ## Create an unpublished mesh and join by token
 
-```bash
-mesh-llm serve --model Qwen3-8B-Q4_K_M
+If the [quick start](../../README.md#quick-start) node is running, use its
+invite token. Otherwise, start the first machine without public discovery or
+a [configured invite](#join-without-putting-the-token-in-argv).
+
+```sh
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
-This creates an unpublished mesh, loads the requested model, opens the local API
-and console, and prints a join token. Share it to let another node locate this
-mesh; configure admission policy separately if membership must be restricted.
+Save the token the first node prints to `invite.txt` on the second machine.
+The token lets the second node locate the first. For restricted membership,
+configure [admission control](#ownership-and-admission-control) on both nodes.
 
-Traffic between Mesh nodes—including prompts, responses, and split-model activations—is
-end-to-end encrypted by QUIC. If iroh falls back to a relay, the relay forwards
-encrypted packets and cannot read the inference payload.
+Choose one of the next two commands on the second machine. To send requests
+to the first machine without loading a model locally, start a client.
 
-Join from another GPU node:
-
-```bash
-mesh-llm serve --join <token>
+```sh
+mesh-llm client --join-file invite.txt
 ```
 
-Join from an API-only client:
+To offer another model as well, start a serving node instead.
 
-```bash
-mesh-llm client --join <token>
+```sh
+mesh-llm serve --join-file invite.txt --model unsloth/Qwen3-1.7B-GGUF:Q4_K_M
 ```
+
+Open [the console](http://localhost:3131) on the second machine to check its
+peers and available models. QUIC encrypts prompts, responses, and split-model
+activations between nodes, including when iroh forwards packets through a relay.
 
 ### Join without putting the token in argv
 
@@ -222,8 +231,9 @@ mesh-llm serve --join-file /home/you/.mesh-llm/invite.token
 
 A file-backed token is re-read on every rejoin, so rotating an invite token is
 just replacing the file's contents. That is true for the default file too: any
-file-derived token is re-resolved on each rejoin attempt and is never frozen
-into the running process, so a rotation retires the old token immediately.
+file-derived token is re-resolved on each rejoin attempt. Replacing the file
+changes which token that node tries on its next rejoin. It does not revoke
+a token on any other machine.
 
 When neither `--join-file` nor `MESH_LLM_JOIN_FILE` names a file, an
 `invite.token` sitting beside the resolved config file is used automatically —
@@ -262,14 +272,15 @@ CNI bridge addresses such as `172.17.0.1`. If every host has the same bridge
 address, peers may race the wrong local bridge instead of the real management
 network.
 
-Choose the host-to-host interface explicitly:
+Choose the host-to-host interface explicitly. Replace `10.1.2.3` with the
+seed's LAN address. Save its invite token in `invite.txt` on the worker.
 
 ```bash
 # seed
-mesh-llm serve --split --bind-ip 10.1.2.3 --bind-port 47916 --model Qwen3-8B-Q4_K_M
+mesh-llm serve --split --bind-ip 10.1.2.3 --bind-port 47916 --model meshllm/gemma-4-E4B-it-Q4_K_M-layers
 
 # worker
-mesh-llm serve --split --join <token> --model Qwen3-8B-Q4_K_M
+mesh-llm serve --split --join-file invite.txt --model meshllm/gemma-4-E4B-it-Q4_K_M-layers
 ```
 
 `--bind-ip` binds mesh QUIC to that local address and filters the invite/gossip
@@ -315,15 +326,17 @@ Add a friendly discovery name:
 mesh-llm serve --model Qwen3-8B-Q4_K_M --publish --mesh-name "lab-a"
 ```
 
-Join a named mesh:
+Join a named mesh from another machine. Choose one of these commands.
 
 ```bash
-mesh-llm serve --discover=lab-a
+mesh-llm serve --discover=lab-a --model unsloth/Qwen3-1.7B-GGUF:Q4_K_M
 mesh-llm client --discover=lab-a
 ```
 
-Without `--publish`, `--mesh-name` is only a local/friendly label. The name does
-not publish the mesh. Sharing its join token lets recipients locate it without public discovery; neither action defines admission policy.
+By itself, `--mesh-name` is a label. With `--auto` or `--discover`, it also
+filters the public listings the node searches. To share a mesh without
+public discovery, use [an invite token](#create-an-unpublished-mesh-and-join-by-token)
+and omit all public discovery and publication flags.
 
 ## Blackboard privacy
 
@@ -388,6 +401,11 @@ The management API stays available even when the UI is hidden with
 
 ```bash
 mesh-llm serve --auto --headless
+```
+
+Check the management API from a second terminal.
+
+```bash
 curl -s http://localhost:3131/api/status | jq .
 curl -s http://localhost:3131/api/discover | jq .
 ```
@@ -421,32 +439,33 @@ status fields, and testing boundary.
 
 ## Ownership and admission control
 
-For controlled membership, initialize an owner key and configure owner
-allowlisting on the participating nodes. The default trust policy is `off`;
-`require-owned` requires valid ownership but is not an owner allowlist.
-`allowlist` additionally checks the owner against the local trusted-owner set.
-Owners added with `auth trust add` are only enforced under `allowlist`, and
-revocations under `require-owned` or `allowlist`:
+To restrict membership, set an owner allowlist on **every participating
+node**. The default policy is `off`. The `require-owned` policy requires
+verified ownership. The `allowlist` policy also checks each peer's owner
+against the local trusted-owner set. Both policies enforce revocations.
+Neither `off` nor `prefer-owned` restricts membership by owner.
 
-```bash
-mesh-llm auth init
+Run `mesh-llm auth status` on each machine to find its owner ID. Run
+`mesh-llm auth init` first on machines without an owner keystore. Verify
+the IDs of the other owners before adding them to the local trust store.
 
-mesh-llm serve --model Qwen3-14B \
-  --owner-key ~/.mesh-llm/owner-keystore.json \
-  --node-label studio \
-  --trust-policy allowlist \
-  --trust-owner <owner-id>
-```
+For example, in a two-machine mesh, replace `OTHER_OWNER_ID` with the other
+machine's owner ID and run the following on each machine.
 
-To keep the policy in the trust store instead, so a bare `mesh-llm serve` (for
-example a service installed with `mesh-llm setup --service`) enforces it, set it
-once. `--trust-policy` still overrides the stored policy, and running nodes pick
-up the change at their next start:
-
-```bash
-mesh-llm auth trust add <owner-id>
+```sh
+mesh-llm auth trust add OTHER_OWNER_ID
+mesh-llm auth trust list
 mesh-llm auth trust policy allowlist
 ```
+
+Review the whole list. All trusted owners, including any already in the
+store, pass the owner allowlist check unless revoked. Restart running nodes to apply the new policy. Follow
+the [invite example](#create-an-unpublished-mesh-and-join-by-token) with
+`--owner-required` on both commands so startup fails if the local owner key
+cannot load. For a non-default keystore, also pass `--owner-key` with its path.
+
+For a single run, `--trust-policy` overrides the stored policy. Each
+`--trust-owner` adds an owner to the trusted set for that run.
 
 Trusted owners and revocations do not need a restart: a running node reads its
 trust store again on every heartbeat, about once a minute, and then drops and
@@ -463,10 +482,9 @@ Related commands:
 ```bash
 mesh-llm auth status
 mesh-llm auth sign-node --node-label studio
-mesh-llm auth trust add <owner-id>
 mesh-llm auth trust list
-mesh-llm auth trust remove <owner-id>
-mesh-llm auth trust policy <off|prefer-owned|require-owned|allowlist>
+mesh-llm auth trust remove --help
+mesh-llm auth trust policy --help
 ```
 
 ## Serve one model into several meshes

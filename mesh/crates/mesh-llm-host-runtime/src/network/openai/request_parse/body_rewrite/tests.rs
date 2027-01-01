@@ -83,6 +83,23 @@ async fn automatic_audio_rewrite_preserves_binary_bytes_and_replaces_chunk_frami
 }
 
 #[test]
+fn per_peer_rewrites_preserve_chunked_uploads_and_independent_retries() {
+    let raw = raw_request(
+        "/v1/audio/transcriptions",
+        "multipart/form-data; boundary=audio",
+        &multipart("org/model:file.gguf"),
+        true,
+    );
+    for model in ["runtime-a", "runtime-b"] {
+        let wire = peer_model_request(&raw, &body_headers(&raw).unwrap(), model).unwrap();
+        let headers = body_headers(&wire).unwrap();
+        assert!(!headers.chunked);
+        assert_eq!(&wire[headers.end..], multipart(model));
+    }
+    assert!(body_headers(&raw).unwrap().chunked);
+}
+
+#[test]
 /// JSON hooks must leave non-JSON payloads untouched and avoid duplicate flags.
 fn hook_injection_rejects_non_json_and_sets_one_valid_flag() {
     for (content_type, body) in [

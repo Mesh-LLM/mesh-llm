@@ -11,6 +11,7 @@ const TUNE_FLAGS: &[&str] = &[
 ];
 const TUNE_CONFLICTS: &[&[&str]] = &[
     &["--model", "--models"],
+    &["--apply", "--launch-args"],
     &["--no-speculative-tune", "--speculative-types"],
     &["--no-speculative-tune", "--spec-draft-models"],
     &["--no-speculative-tune", "--spec-draft-max-tokens"],

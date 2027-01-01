@@ -64,6 +64,7 @@ export type ModelWorkloadClass = string
 
 export interface MeshModelRaw {
   name: string
+  quant_alias?: string
   display_name?: string
   status: 'warm' | 'cold'
   workload_class?: ModelWorkloadClass

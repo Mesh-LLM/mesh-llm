@@ -194,7 +194,7 @@ impl Ingress {
                 targets,
                 affinity::AffinityRouter::new(),
                 ingress_type,
-                requested_by,
+                requested_by.map(Into::into),
             )
             .await;
         });
@@ -222,7 +222,7 @@ impl Ingress {
 /// A JSON `POST` to `path` with `headers` (each `Name: value\r\n`).
 fn post(path: &str, headers: &str, body: &str) -> Vec<u8> {
     format!(
-        "POST {path} HTTP/1.1\r\nHost: t\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:9337\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .into_bytes()
@@ -430,7 +430,7 @@ async fn the_policy_refuses_the_endpoints_receipts_do_not_cover() {
     assert_eq!(ingress.served_here(), 0);
 
     // listing models is no inference: the policy leaves it alone
-    let models = b"GET /v1/models HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n";
+    let models = b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:9337\r\nConnection: close\r\n\r\n";
     assert_served(&ingress.send(models.to_vec()).await);
 }
 
@@ -456,7 +456,7 @@ async fn a_realtime_session_is_refused_under_the_policy() {
     let ingress = Ingress::serving(true).await;
     let upgrade = |headers: &str| {
         format!(
-            "GET /v1/realtime?model={MODEL} HTTP/1.1\r\nHost: t\r\n{headers}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            "GET /v1/realtime?model={MODEL} HTTP/1.1\r\nHost: 127.0.0.1:9337\r\n{headers}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
         )
         .into_bytes()
     };
@@ -589,6 +589,44 @@ async fn a_request_a_peer_assigned_is_executed_here_under_no_policy() {
         .await;
     assert_served(&answer);
     assert_eq!(ingress.served_here(), 1);
+}
+
+/// A peer request counts as demand only for a model this node runs, so a
+/// peer cannot fill the demand map with names it made up, or with models
+/// other nodes serve.
+#[tokio::test]
+async fn a_peer_request_counts_as_demand_only_for_a_model_hosted_here() {
+    let mut ingress = Ingress::serving(false).await;
+    ingress.targets.targets.insert(
+        "elsewhere-model".to_owned(),
+        vec![election::InferenceTarget::Remote(test_endpoint_id(0x0a))],
+    );
+    let sender = test_endpoint_id(0x09);
+    let request_for = |model: &str| {
+        post(
+            CHAT,
+            "",
+            &format!(r#"{{"model":"{model}","messages":[{{"role":"user","content":"hi"}}]}}"#),
+        )
+    };
+    for request in [
+        request_for("invented-model"),
+        request_for("elsewhere-model"),
+        chat(""),
+    ] {
+        ingress
+            .send_from(
+                request,
+                crate::runtime::IngressType::RemoteQuicHttp,
+                Some(sender),
+            )
+            .await;
+    }
+
+    let demand = ingress.node.active_demand().await;
+    assert!(!demand.contains_key("invented-model"), "{demand:?}");
+    assert!(!demand.contains_key("elsewhere-model"), "{demand:?}");
+    assert_eq!(demand.len(), 1, "the hosted model is recorded: {demand:?}");
 }
 
 /// A client may send 64 headers, and ingress adds its own to the request it

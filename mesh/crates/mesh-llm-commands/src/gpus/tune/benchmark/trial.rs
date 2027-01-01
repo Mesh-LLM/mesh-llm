@@ -63,6 +63,20 @@ pub(crate) fn run_trial(
     }
 }
 
+/// Client for the trial child's API on 127.0.0.1, with the settings of
+/// `local_http_client_builder` (async only): no TLS roots, so no CA bundle is
+/// needed, no proxy, no redirects.
+pub(crate) fn trial_http_client(
+    timeout: std::time::Duration,
+) -> reqwest::Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .tls_certs_only([])
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .timeout(timeout)
+        .build()
+}
+
 pub(crate) fn run_trial_inner(
     request: &TuneBenchmarkRunRequest<'_>,
     prepared: &PreparedTunePlan,
@@ -84,9 +98,7 @@ pub(crate) fn run_trial_inner(
     )?;
 
     let request_timeout = std::time::Duration::from_secs(request.request_timeout_secs.max(1));
-    let client = reqwest::blocking::Client::builder()
-        .timeout(request_timeout)
-        .build()?;
+    let client = trial_http_client(request_timeout)?;
     timings.setup_ms = elapsed_ms_since(setup_started);
 
     let mut attempts = 0;
@@ -434,12 +446,17 @@ pub(crate) fn trial_startup_failure_from_log(log_path: &std::path::Path) -> Opti
 pub(crate) fn trial_startup_failure_from_log_line(line: &str) -> Option<String> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(line)
         && let Some(message) = value.get("message").and_then(|value| value.as_str())
-        && message.contains("Failed to start model")
+        && names_startup_failure(message)
     {
         return Some(message.to_string());
     }
-    line.contains("Failed to start model")
-        .then(|| line.trim().to_string())
+    names_startup_failure(line).then(|| line.trim().to_string())
+}
+
+/// A trial runs alone, so a node that waits for a peer never becomes ready.
+fn names_startup_failure(message: &str) -> bool {
+    message.contains("Failed to start model")
+        || message.contains(mesh_llm_events::WAITING_FOR_SPLIT_PEER)
 }
 
 pub(crate) fn send_chat_request_with_watchdog(

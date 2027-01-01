@@ -181,8 +181,9 @@ impl TargetHealth {
                 if !already_failed {
                     state.record_failure(key.clone(), now, self.config);
                 }
-                // A trial costs its caller what the failure cost. An error is
-                // quick; a timeout is minutes, so no caller is sent to try it.
+                // A trial costs its caller what the failure cost. An error moves
+                // on to the next target, or at worst cuts an answer short; a
+                // timeout is minutes, so no caller is sent to try it.
                 let earns_trial = matches!(outcome, TargetHealthOutcome::Unavailable);
                 let penalty = u32::from(!already_failed);
                 state.record_reputation_penalty(key, now, penalty, earns_trial, self.config);

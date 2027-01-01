@@ -3,13 +3,32 @@ use super::{
     OPENCODE_OUTPUT_LIMIT, build_mesh_provider_spec_for_test, build_opencode_launch_spec,
     build_opencode_launch_spec_with_limits, build_pi_provider_config,
     build_pi_provider_config_with_limits, cleanup_mesh_child, configure_claude_launch_command,
-    configure_opencode_launch_command, goose_config_dir_for, launcher_exit_code, local_mcp_url,
-    merge_goose_mcp_config, mesh_mcp_claude_config_json, normalize_opencode_host,
-    opencode_missing_binary_guidance, pi_missing_binary_guidance, resolve_opencode_config_path_for,
-    write_opencode_config_for_test, write_pi_config_for_test, write_pi_config_to_path,
+    configure_opencode_launch_command, goose_config_dir_for, is_loopback_http_url,
+    launcher_exit_code, local_mcp_url, merge_goose_mcp_config, mesh_mcp_claude_config_json,
+    normalize_opencode_host, opencode_missing_binary_guidance, pi_missing_binary_guidance,
+    resolve_opencode_config_path_for, write_opencode_config_for_test, write_pi_config_for_test,
+    write_pi_config_to_path,
 };
 
 const LOCAL_OPENCODE_HOST: &str = "127.0.0.1:9337";
+
+#[test]
+fn launcher_resolves_saved_quant_only_when_unambiguous() {
+    let requested = Some("org/repo@v1:Q4_K_M#fast".to_owned());
+    let resolve =
+        |models: &[String]| super::choose_requested_or_agent_model(models, &requested, &mut None);
+    let mut models = vec![
+        "org/repo@v2:base-Q4_K_M.gguf#fast".into(),
+        "org/repo@v1:base-Q4_K_M.gguf#slow".into(),
+    ];
+    assert!(resolve(&models).is_err());
+    models.push("org/repo@v1:base-Q4_K_M.gguf#fast".into());
+    assert_eq!(resolve(&models).unwrap(), models[2]);
+    models.push("org/repo@v1:instruct-Q4_K_M.gguf#fast".into());
+    assert!(resolve(&models).is_err());
+    models.push(requested.clone().unwrap());
+    assert_eq!(resolve(&models).unwrap(), models[4]);
+}
 
 fn write_config(
     config_path: &std::path::Path,
@@ -979,10 +998,9 @@ fn opencode_write_accepts_jsonc_config_with_comments_and_trailing_commas() {
     assert!(parsed["provider"]["mesh"].is_object());
 }
 
-#[test]
-fn cleanup_mesh_child_stops_spawned_process() {
-    // A child that outlives the test unless it is stopped. Windows has no
-    // `sleep`; `ping` waits about a second between loopback echoes.
+/// A child that outlives the test unless it is stopped. Windows has no
+/// `sleep`; `ping` waits about a second between loopback echoes.
+fn long_child(stdout: std::process::Stdio) -> std::process::Child {
     #[cfg(windows)]
     let mut command = std::process::Command::new("ping");
     #[cfg(windows)]
@@ -991,12 +1009,44 @@ fn cleanup_mesh_child_stops_spawned_process() {
     let mut command = std::process::Command::new("sleep");
     #[cfg(not(windows))]
     command.arg("30");
-    let mut child = Some(
-        command
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .expect("failed to spawn test child"),
-    );
+    command
+        .stdout(stdout)
+        .spawn()
+        .expect("failed to spawn test child")
+}
+
+#[tokio::test]
+async fn a_started_node_stops_when_the_launcher_is_interrupted() {
+    let mut child = long_child(std::process::Stdio::piped());
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let started = std::time::Instant::now();
+
+    let launch = async move {
+        let _node = super::StartedNode(Some(child));
+        std::future::pending::<()>().await;
+    };
+    let interrupted = tokio::time::timeout(std::time::Duration::from_millis(50), launch).await;
+
+    assert!(interrupted.is_err());
+    // The pipe only ends once the child that holds it is gone.
+    std::io::Read::read_to_end(&mut stdout, &mut Vec::new()).expect("read until the child ends");
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+}
+
+#[test]
+fn a_started_node_that_is_kept_goes_on() {
+    let node = super::StartedNode(Some(long_child(std::process::Stdio::null())));
+
+    let mut child = node.keep();
+
+    let running = child.as_mut().expect("child handle").try_wait();
+    cleanup_mesh_child(&mut child);
+    assert!(matches!(running, Ok(None)), "{running:?}");
+}
+
+#[test]
+fn cleanup_mesh_child_stops_spawned_process() {
+    let mut child = Some(long_child(std::process::Stdio::null()));
 
     cleanup_mesh_child(&mut child);
 
@@ -1200,4 +1250,30 @@ fn an_agent_installed_by_npm_starts_from_its_batch_file() {
 fn launcher_exit_code_reports_a_spawn_failure_as_one() {
     let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "agent not found");
     assert_eq!(launcher_exit_code(&Err(not_found)), Some(1));
+}
+
+#[test]
+fn only_plain_http_loopback_targets_get_the_local_client() {
+    for (host, local) in [
+        ("127.0.0.1:9337", true),
+        ("9337", true),
+        ("localhost", true),
+        ("http://LOCALHOST:9337", true),
+        ("http://127.0.0.2:9337", true),
+        ("[::1]:9337", true),
+        ("http://[::1]:9337/v1", true),
+        ("https://127.0.0.1:9337", false),
+        ("https://[::1]:9337", false),
+        ("http://192.168.1.10:9337", false),
+        ("mesh.example.com", false),
+        ("https://mesh.example.com", false),
+    ] {
+        let target = normalize_opencode_host(host).unwrap();
+        assert_eq!(
+            is_loopback_http_url(&target.api_base_url),
+            local,
+            "{host} -> {}",
+            target.api_base_url
+        );
+    }
 }

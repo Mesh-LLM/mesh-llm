@@ -248,6 +248,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "network.port_mapping",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "network.iroh_relays",
         status: WiringStatus::Wired,
         owner: "n/a",
@@ -651,6 +658,7 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     managed_models::REQUEST_DEFAULTS,
     managed_models::SOURCE,
     managed_models::DOWNLOAD_SOURCES,
+    managed_models::SPECIALTIES,
     WiringEntry {
         path: "hardware.model_path",
         status: WiringStatus::Wired,
