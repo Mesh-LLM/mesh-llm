@@ -532,15 +532,22 @@ impl PluginStore {
             crate::placement::discard_installed_tree(&metadata.install_path)?;
         }
         let plugin_dir = self.plugin_dir(name);
-        // `installed` is a valid name too, and holds the files of every plugin.
-        let found = [METADATA_FILE, DEFAULT_OFF_FILE]
+        let records: Vec<_> = [METADATA_FILE, DEFAULT_OFF_FILE]
             .iter()
-            .any(|file| plugin_dir.join(file).exists());
-        if found {
+            .map(|file| plugin_dir.join(file))
+            .filter(|record| record.is_file())
+            .collect();
+        if plugin_dir == self.root.join("installed") {
+            // A valid name too, but this directory holds the files of every plugin.
+            for record in &records {
+                fs::remove_file(record)
+                    .with_context(|| format!("delete plugin metadata {}", record.display()))?;
+            }
+        } else if !records.is_empty() {
             fs::remove_dir_all(&plugin_dir)
                 .with_context(|| format!("delete plugin metadata {}", plugin_dir.display()))?;
         }
-        Ok(found)
+        Ok(!records.is_empty())
     }
 
     /// Record whether a default plugin is turned off: while it is, the
@@ -956,6 +963,27 @@ mod tests {
         store.set_default_turned_off("agents", true).unwrap();
         assert!(store.delete("agents").unwrap());
         assert!(!store.default_turned_off("agents"));
+    }
+
+    #[test]
+    fn deleting_a_plugin_named_installed_keeps_the_other_plugins() {
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        let files = temp.path().join("installed");
+        // The package of this plugin has the name of a record.
+        std::fs::create_dir_all(files.join(DEFAULT_OFF_FILE)).unwrap();
+        assert!(!store.delete("installed").unwrap());
+        assert!(files.join(DEFAULT_OFF_FILE).exists());
+
+        let mut named_installed = metadata("installed");
+        named_installed.install_path = files.join("installed");
+        std::fs::create_dir_all(&named_installed.install_path).unwrap();
+        store.save(&named_installed).unwrap();
+
+        assert!(store.delete("installed").unwrap());
+        assert!(store.load("installed").is_err());
+        assert!(!named_installed.install_path.exists());
+        assert!(files.join(DEFAULT_OFF_FILE).exists());
     }
 
     #[test]

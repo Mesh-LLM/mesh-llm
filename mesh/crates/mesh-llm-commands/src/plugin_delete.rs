@@ -30,7 +30,7 @@ fn delete_in(
     } else {
         writeln!(
             err,
-            "⚠️  {name} is not installed, so nothing was deleted. `mesh-llm plugins list` shows the names."
+            "⚠️  {name} is not installed. `mesh-llm plugins list` shows the names."
         )?;
     }
     let package_dir = package
@@ -153,7 +153,7 @@ mod tests {
         let fixture = Fixture::new();
         let printed = fixture.delete("capsule", "[[plugin]]\nname = \"capsules\"\n");
         assert!(
-            printed.starts_with("⚠️  capsule is not installed, so nothing was deleted."),
+            printed.starts_with("⚠️  capsule is not installed."),
             "{printed}"
         );
         assert_eq!(printed.lines().count(), 1, "{printed}");
