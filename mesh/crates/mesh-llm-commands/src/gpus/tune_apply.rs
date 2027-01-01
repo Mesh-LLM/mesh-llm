@@ -1,9 +1,9 @@
 use super::tune::{
     TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneField, TuneFieldStatus,
     TuneFlashAttentionValue, TuneGpuLayersValue, TuneKvCacheType, TuneModelVersion, TunePlan,
-    base_config_parallel, effective_tuning_profile, existing_cache_type_k, existing_cache_type_v,
-    matched_model_entry, placement_constraints, preserved_value, recommended_u32,
-    tune_model_version,
+    apply_speculative_overrides, base_config_parallel, effective_tuning_profile,
+    existing_cache_type_k, existing_cache_type_v, matched_model_entry, placement_constraints,
+    preserved_value, recommended_u32, tune_model_version,
 };
 use super::tune_hardware::device_request::effective_tune_hardware;
 use super::tune_resolver::{
@@ -84,8 +84,23 @@ fn validate_tune_targets(
                 != tune_model_version(&now.requested_input, &now.resolved_path)
             || row.map(ModelConfigEntry::derived_profile) != prepared.plan.target.derived_profile
             || row.map(|r| &r.model) != prepared.plan.target.config_model_ref.as_ref()
-            || previous.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
-                != row.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
+            || previous.map(|r| {
+                (
+                    &r.provider,
+                    &r.variant,
+                    &r.model_fit,
+                    &r.hardware,
+                    &r.speculative,
+                )
+            }) != row.map(|r| {
+                (
+                    &r.provider,
+                    &r.variant,
+                    &r.model_fit,
+                    &r.hardware,
+                    &r.speculative,
+                )
+            })
             || tuning_inputs_changed(planned, current, prepared)
         {
             bail!(
@@ -136,6 +151,7 @@ fn tuning_inputs_changed(
             base_config_parallel(config, prepared),
             effective_tune_hardware(config, &prepared.target),
             placement_constraints(prepared.plan.apply_mode, row, defaults),
+            defaults.and_then(|defaults| defaults.speculative.clone()),
         )
     };
     inputs(planned) != inputs(current)
@@ -280,6 +296,9 @@ pub(crate) fn apply_config_edits(table: &mut Table, edits: &[TuneConfigEdit]) ->
             TuneConfigEdit::SetHardwareNCpuMoe(blocks) => {
                 ensure_subtable(table, "hardware")?["n_cpu_moe"] = value(i64::from(*blocks));
             }
+            TuneConfigEdit::SetSpeculative(speculative) => {
+                apply_speculative_overrides(table, speculative)?;
+            }
         }
     }
     Ok(())
@@ -324,11 +343,24 @@ fn ensure_models_array(doc: &mut DocumentMut) -> Result<&mut ArrayOfTables> {
         .ok_or_else(|| anyhow!("config key `models` is not a TOML array of tables"))
 }
 
-fn ensure_subtable<'a>(table: &'a mut Table, key: &str) -> Result<&'a mut Table> {
+/// The table under `key`, which the operator may also have written inline, as
+/// in `speculative = { mode = "auto" }`.
+pub(crate) fn ensure_subtable<'a>(table: &'a mut Table, key: &str) -> Result<&'a mut Item> {
     if !table.contains_key(key) {
         table[key] = Item::Table(Table::new());
     }
-    table[key]
-        .as_table_mut()
-        .ok_or_else(|| anyhow!("config key `models[].{key}` is not a TOML table"))
+    let subtable = &mut table[key];
+    if !subtable.is_table_like() {
+        bail!("config key `models[].{key}` is not a TOML table");
+    }
+    // The space before a closing brace belongs to the last value. Without this
+    // it would stay in front of the comma of the next setting.
+    if let Some((_, last)) = subtable
+        .as_inline_table_mut()
+        .and_then(|settings| settings.iter_mut().last())
+        && last.decor().suffix().and_then(|suffix| suffix.as_str()) == Some(" ")
+    {
+        last.decor_mut().clear();
+    }
+    Ok(subtable)
 }

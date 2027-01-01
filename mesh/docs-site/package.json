@@ -27,8 +27,8 @@
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
-    "@types/node": "^24.10.0",
-    "@types/react": "^19.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.0",
     "pagefind": "^1.4.0",
     "parse5": "8.1.1",

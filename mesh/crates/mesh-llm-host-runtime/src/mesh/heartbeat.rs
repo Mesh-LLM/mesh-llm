@@ -5,7 +5,7 @@
 //! PeerDown messages are broadcast to the mesh when a peer is confirmed dead.
 
 use super::direct_rescue::DirectRescueEndpoint;
-use super::node::startup_transport_config;
+use super::node::{iroh_portmapper_config, startup_transport_config};
 use super::{
     ConnectionCaptureEvent, ControlProtocol, MeshPeerRemovalReason, Node, PEER_STALE_SECS,
     PeerInfo, PeerLifecycleCaptureEvent, connect_mesh, connection_protocol,
@@ -167,7 +167,10 @@ impl Node {
         }
     }
 
-    async fn bind_direct_rescue_endpoint(&self, peer_id: EndpointId) -> Option<Endpoint> {
+    pub(super) async fn bind_direct_rescue_endpoint(
+        &self,
+        peer_id: EndpointId,
+    ) -> Option<Endpoint> {
         let mut builder = Endpoint::builder(iroh::endpoint::presets::Minimal)
             .secret_key(self.endpoint_secret_key.clone())
             .alpns(vec![
@@ -175,6 +178,7 @@ impl Node {
                 skippy_protocol::STAGE_ALPN_V2.to_vec(),
             ])
             .transport_config(startup_transport_config())
+            .portmapper_config(iroh_portmapper_config(self.port_mapping))
             .relay_mode(iroh::endpoint::RelayMode::Disabled);
         if let Some(ip) = self.quic_bind.ip {
             if ip.is_ipv4() {

@@ -151,12 +151,14 @@ fn valid_membership_name(name: &str) -> bool {
 pub(super) fn read_join_token(path: &Path) -> Result<String> {
     use std::io::Read;
     let file = std::fs::File::open(path).context("open membership token file")?;
-    let mut token = String::new();
+    let mut raw = Vec::new();
     file.take(65537)
-        .read_to_string(&mut token)
+        .read_to_end(&mut raw)
         .context("read membership token file")?;
-    ensure!(token.len() <= 65536, "membership token exceeds 64 KiB");
-    let token = token.trim();
+    ensure!(raw.len() <= 65536, "membership token exceeds 64 KiB");
+    let text = crate::runtime::join_sources::decode_token_text(&raw)
+        .context("membership token file is not plain text")?;
+    let token = text.trim();
     ensure!(
         !token.is_empty() && !token.chars().any(char::is_whitespace),
         "membership token file must contain exactly one token"
@@ -289,6 +291,21 @@ mod tests {
         }
         assert!(valid_membership_name("work-2_lan"));
         assert!(!valid_membership_name(&"x".repeat(65)));
+    }
+
+    #[test]
+    fn a_token_file_written_by_windows_powershell_is_read() {
+        use base64::Engine;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("work.token");
+        let endpoint = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[7; 32]).public());
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&endpoint).unwrap());
+        for text in [format!("{token}\n"), format!("\u{feff}{token}\r\n")] {
+            std::fs::write(&path, &text).unwrap();
+
+            assert_eq!(read_join_token(&path).unwrap(), token, "{text:?}");
+        }
     }
 
     #[test]

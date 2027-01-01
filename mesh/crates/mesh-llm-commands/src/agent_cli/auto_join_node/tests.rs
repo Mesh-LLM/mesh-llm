@@ -129,6 +129,32 @@ fn child_reads_the_config_named_on_the_command_line() {
 }
 
 #[test]
+fn child_looks_for_the_mesh_named_with_discover() {
+    let args = child_args(&["mesh-llm", "--discover=office", "goose"], 9337, None);
+    assert!(
+        args.iter().any(|arg| arg == "--discover=office"),
+        "{args:?}"
+    );
+
+    let argv = std::iter::once("mesh-llm".to_string()).chain(args);
+    let child = Cli::parse_from(mesh_llm_cli::normalize_runtime_surface_args(argv).normalized);
+    assert!(child.node.client);
+    assert!(child.joining.auto);
+    assert_eq!(child.joining.discover.as_deref(), Some("office"));
+}
+
+#[test]
+fn child_keeps_a_discover_without_a_name() {
+    let args = child_args(&["mesh-llm", "--discover", "goose"], 9337, None);
+    assert!(args.iter().any(|arg| arg == "--discover"), "{args:?}");
+
+    let argv = std::iter::once("mesh-llm".to_string()).chain(args);
+    let child = Cli::parse_from(mesh_llm_cli::normalize_runtime_surface_args(argv).normalized);
+    assert!(child.node.client);
+    assert_eq!(child.joining.discover.as_deref(), Some(""));
+}
+
+#[test]
 fn a_config_the_node_would_refuse_is_reported_before_it_starts() {
     let dir = tempfile::tempdir().expect("tempdir");
     let missing = dir.path().join("missing.toml");
@@ -164,8 +190,15 @@ fn a_running_node_does_not_take_over_the_settings_of_a_new_one() {
         ["--join-file", "f"],
         ["--mesh-discovery-mode", "mdns"],
     ];
-    let argv = [&["mesh-llm"], &all.concat()[..], &["claude"]].concat();
-    assert_eq!(flags(&argv), all.map(|[flag, _]| flag));
+    let argv = [
+        &["mesh-llm"],
+        &all.concat()[..],
+        &["--discover=office", "claude"],
+    ]
+    .concat();
+    let mut expected = all.map(|[flag, _]| flag).to_vec();
+    expected.push("--discover");
+    assert_eq!(flags(&argv), expected);
 }
 
 /// A node that has already stopped with code 3.

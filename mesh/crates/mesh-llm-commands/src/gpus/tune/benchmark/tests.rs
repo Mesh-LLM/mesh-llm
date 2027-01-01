@@ -11,6 +11,8 @@ use crate::gpus::tune_resolver::{
     ConfigModelMatch, LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection,
 };
 
+mod base_config;
+
 #[test]
 fn trial_config_renders_string_paths_and_hardware_edits() {
     let prepared = prepared_plan_fixture(
@@ -658,6 +660,94 @@ fn benchmark_candidates_default_to_preserved_config_model_fit() {
             .any(|candidate| candidate.ctx_size == 131_072),
         "configured context should anchor the default context ladder"
     );
+}
+
+/// The batch pairs tried with these requested sizes next to `model_fit`.
+fn batch_pairs(
+    apply_mode: TuneApplyMode,
+    model_fit: &str,
+    batch_sizes: &[u32],
+    ubatch_sizes: &[u32],
+) -> Vec<(u32, u32)> {
+    let mut prepared = prepared_plan_fixture("/tmp/model.gguf", Vec::new(), Vec::new());
+    prepared.plan.apply_mode = apply_mode;
+    let prepared = [prepared];
+    let config = mesh_llm_config::parse_config_toml(&format!(
+        "version = 1\n\n[defaults.model_fit]\n{model_fit}\n"
+    ))
+    .expect("fixture config should parse");
+    let request = TuneBenchmarkRunRequest {
+        ctx_sizes: &[4096],
+        batch_sizes,
+        ubatch_sizes,
+        mmap_values: &[mesh_llm_cli::benchmark::BenchmarkBoolOrAuto::Disabled],
+        mlock_values: &[mesh_llm_cli::benchmark::BenchmarkBool::Disabled],
+        no_speculative_tune: true,
+        ..benchmark_request_fixture(&config, &prepared)
+    };
+    benchmark_candidates(&request, &prepared[0])
+        .iter()
+        .map(|candidate| (candidate.batch, candidate.ubatch))
+        .collect()
+}
+
+#[test]
+fn benchmark_candidates_fit_the_batch_sizes_apply_keeps() {
+    use TuneApplyMode::{ApplyMissing, ReplaceExisting, Review};
+
+    // `--apply` would leave the configured batch next to the measured micro-batch.
+    let pairs = batch_pairs(ApplyMissing, "batch = 128", &[1024], &[64, 256]);
+    assert_eq!(pairs, [(1024, 64)]);
+    assert!(batch_pairs(ApplyMissing, "batch = 128", &[1024], &[256]).is_empty());
+    assert_eq!(
+        batch_pairs(ApplyMissing, "batch = 64", &[1024], &[]),
+        [(1024, 64)]
+    );
+
+    // The same goes for a configured micro-batch next to the measured batch.
+    let pairs = batch_pairs(ApplyMissing, "ubatch = 512", &[256, 1024], &[128]);
+    assert_eq!(pairs, [(1024, 128)]);
+    assert_eq!(
+        batch_pairs(ApplyMissing, "ubatch = 1024", &[], &[256]),
+        [(1024, 256)]
+    );
+
+    // Nothing is kept when the config is replaced or left alone.
+    for apply_mode in [ReplaceExisting, Review] {
+        let pairs = batch_pairs(apply_mode, "batch = 128", &[1024], &[256, 2048]);
+        assert_eq!(pairs, [(1024, 256)]);
+    }
+}
+
+#[test]
+fn an_empty_benchmark_names_the_option_to_change() {
+    let target_dir = tempfile::tempdir().expect("target tempdir");
+    let target_path = target_dir.path().join("qwen-target.gguf");
+    let prepared =
+        prepared_plan_fixture(&target_path.display().to_string(), Vec::new(), Vec::new());
+    let prepared = [prepared];
+    let config = mesh_llm_config::MeshConfig::default();
+    let error = |request: TuneBenchmarkRunRequest<'_>| {
+        run_target_benchmarks(&request, &prepared[0])
+            .unwrap_err()
+            .to_string()
+    };
+
+    let no_draft_model = error(TuneBenchmarkRunRequest {
+        speculative_types: &[mesh_llm_cli::benchmark::BenchmarkSpeculativeType::Draft],
+        ..benchmark_request_fixture(&config, &prepared)
+    });
+    assert!(
+        no_draft_model.contains("--spec-draft-models"),
+        "{no_draft_model}"
+    );
+
+    let no_batch_pair = error(TuneBenchmarkRunRequest {
+        batch_sizes: &[128],
+        ubatch_sizes: &[256],
+        ..benchmark_request_fixture(&config, &prepared)
+    });
+    assert!(no_batch_pair.contains("micro-batch"), "{no_batch_pair}");
 }
 
 #[test]

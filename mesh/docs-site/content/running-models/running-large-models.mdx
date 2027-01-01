@@ -1,58 +1,55 @@
 ---
 title: "Running Large Models"
-description: "Running Large Models"
+description: "Use a layer package to split one model across two or more machines."
 ---
 
 # Running Large Models
 
-Start with one working node first. After console chat works, use additional machines or catalog layer packages for larger models.
-
-If you are just trying Mesh for the first time, do not start here. Run the [Quickstart](/docs/getting-started/) first.
+A split lets you run a supported model that needs more memory than one
+machine has. Start with a [working node](/docs/getting-started/) and a
+second machine on a low-latency network. Use the same model reference
+on each machine.
 
 ## Add serving machines
 
-Run the same discovery name on each machine:
+This example requests a split even if the model fits on one machine.
+On the first machine, start a node with a layer package. If the quickstart
+node still occupies the ports, stop it first.
 
 ```sh
-mesh-llm serve --discover=my-mesh --model <model-ref>
+mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split
 ```
 
-A model that is too large for the first machine makes it wait for another one.
-Start the same model there with the invite token the first machine printed. The
-split starts on its own once the machines have enough memory together:
+Save the first node's invite token in `invite.txt` on the second machine.
+Run the following command there. A client-only node cannot take a stage.
 
 ```sh
-mesh-llm serve --join <invite-token> --model <model-ref>
+mesh-llm serve --join-file invite.txt --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split
 ```
 
-A machine without a GPU, the first one included, offers no memory to a split on
-its own. Add `--max-vram <GB>` there with the amount of system RAM it may lend.
-
-To link two computers at home, see
+For restricted membership, configure [admission control](/docs/meshes/private-meshes/#restrict-membership)
+on each node. For LAN-only discovery and transport, see
 [Connect two computers on one local network](/docs/meshes/private-meshes/#connect-two-computers-on-one-local-network).
-
-With `runtime.startup_failure_policy = "fail_fast"`, a first machine that is
-alone stops instead of waiting.
-
-Each serving node advertises its available models. Your local API stays:
-
-```text
-http://localhost:9337/v1
-```
 
 ## Use a catalog model
 
-Search for a model:
+Search the catalog and inspect the model before you run it.
 
 ```sh
-mesh-llm models search gemma
+mesh-llm models search gemma --catalog
+mesh-llm models show unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M
 ```
 
-Serve a selected ref:
+Without `--split`, Mesh tries to run the model on one machine. If a
+splittable model exceeds that machine's capacity, the default startup
+policy lets the node wait for a second serving node. Start the same model
+on the other machine with `--join-file invite.txt`. If
+`runtime.startup_failure_policy = "fail_fast"`, startup fails instead of
+waiting for the missing peer.
 
-```sh
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M
-```
+A CPU-only machine can run a model locally, but advertises no memory to a
+split by default. Add `--max-vram <GB>` on that machine to specify how much
+system RAM it can contribute.
 
 ## Layer packages
 
@@ -83,23 +80,30 @@ When a node of the split is lost and the model fits on the coordinator, the coor
 
 The [architecture hub](/docs/architecture/) explains how Mesh routes requests into Skippy. See the [model package specification](/docs/architecture/model-package-spec/) for the manifest schema, artifact checksums, and stage-selection rules. For package publishing and validation, see [Layer package repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md).
 
-Named discovery publishes mesh discovery information to Nostr. It is public even
-when the name is only shared with your team. For restricted membership, configure
-[admission control](/docs/meshes/private-meshes/#restrict-membership).
-
 ## Speed of a split
 
 A split is for models that are too big for each machine on its own. For every token, the machines run their layers one after the other and send the result over the network. If the model fits on your fastest machine, run it there instead.
 
-By default, the machine with the most memory gets as many layers as it can hold, even if it is the slowest. If your machines have different speeds, choose a strategy and use the same one on every machine:
+The default placement uses capacity. If your machines have different speeds,
+choose the same strategy on each one. For example, start the first machine
+as follows and add `--strategy interactive` to the second machine's join
+command above.
 
 ```sh
-mesh-llm serve --discover=my-mesh --model <model-ref> --strategy interactive
+mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split --strategy interactive
 ```
+
+A strategy fills in defaults that you have not set explicitly.
 
 - `interactive` is for one conversation at a time. It puts as many layers as possible on the fastest machine in the split. It also turns on speculation, which guesses the next words from text already seen: a gain on code, but it can be a loss on prose. Add `--speculative-strategy disabled` to leave it out.
 - `throughput` is for several requests at once. It gives each machine the share it can run in the same time, and keeps adjusting while it serves.
 
-On one laptop and desktop pair, the layer placement of `interactive` took a single request from 10 to 21.5 tokens per second, with the memory limited by hand and speculation off ([measurements](https://github.com/Mesh-LLM/mesh-llm/issues/1001#issuecomment-8083125950)).
+In a [Mesh 0.81.0 test](https://github.com/Mesh-LLM/mesh-llm/issues/1001#issuecomment-8083125950)
+on one laptop and desktop pair, `interactive` increased single-request
+throughput from 10 to 21.5 tokens per second. That test capped memory to
+force a split and disabled speculation.
 
-Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. If a machine in the split has no measured speed when the split starts, Mesh logs a warning and keeps the default placement. The first launch on a new machine can split the model before the measurement ends. With `interactive`, start it again to get the faster placement.
+Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. If a machine in the split has no measured speed when the split starts, Mesh logs a warning and keeps the default placement. The first launch on a new machine can split the model before the measurement ends. With `interactive`, restart after the measurement finishes to use the recorded speeds.
+
+For exact settings and precedence, see [Choosing a serving strategy](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/USAGE.md#choosing-a-serving-strategy)
+and the [configuration reference](/docs/configuration/config-reference/).

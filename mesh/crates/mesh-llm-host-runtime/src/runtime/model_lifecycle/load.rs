@@ -391,9 +391,10 @@ async fn finish_runtime_model_load(
         .register_runtime_instance_lifecycle(handle.port, lifecycle.clone());
     // Registration advertises the model to peers, so install its HTTP target first.
     add_runtime_local_target(ctx.target_tx, &loaded_name, handle.port);
-    register_runtime_instance(
+    register_with_host_claim(
         ctx.runtime_instance_registry,
         ctx.node,
+        Some(ctx.startup_ready_reporter.api_port),
         RuntimeModelRegistration {
             primary_model_name: ctx.primary_model_name,
             model_name: &loaded_name,
@@ -403,7 +404,6 @@ async fn finish_runtime_model_load(
             backend: handle.inference_backend(),
             task_executor: handle.task_executor(),
             port: handle.port,
-            dynamic_api_port: Some(ctx.startup_ready_reporter.api_port),
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
             discovery_metadata: handle.discovery_metadata.as_ref(),

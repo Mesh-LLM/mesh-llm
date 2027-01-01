@@ -51,8 +51,6 @@ pub(super) struct RuntimeModelRegistration<'a> {
     pub task_executor:
         Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>>,
     pub port: u16,
-    /// Startup tasks hold their own claim across backend replacements.
-    pub dynamic_api_port: Option<u16>,
     pub capabilities: models::ModelCapabilities,
     pub workload_class: mesh::ModelWorkloadClass,
     pub discovery_metadata: Option<&'a skippy_inference_api::ModelMetadata>,
@@ -146,6 +144,16 @@ pub(super) async fn register_runtime_instance(
     node: &mesh::Node,
     registration: RuntimeModelRegistration<'_>,
 ) {
+    // Startup tasks already hold a claim across backend replacements.
+    register_with_host_claim(registry, node, None, registration).await;
+}
+
+pub(super) async fn register_with_host_claim(
+    registry: &RuntimeInstanceRegistry,
+    node: &mesh::Node,
+    dynamic_api_port: Option<u16>,
+    registration: RuntimeModelRegistration<'_>,
+) {
     let RuntimeModelRegistration {
         primary_model_name,
         model_name,
@@ -155,7 +163,6 @@ pub(super) async fn register_runtime_instance(
         backend,
         task_executor,
         port,
-        dynamic_api_port,
         capabilities,
         workload_class,
         discovery_metadata,
@@ -381,9 +388,10 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        register_runtime_instance(
+        register_with_host_claim(
             registry,
             node,
+            Some(9447),
             RuntimeModelRegistration {
                 primary_model_name: "test-model",
                 model_name: "test-model",
@@ -393,7 +401,6 @@ mod tests {
                 backend: None,
                 task_executor: None,
                 port: 0,
-                dynamic_api_port: Some(9447),
                 capabilities: Default::default(),
                 workload_class: mesh::ModelWorkloadClass::CausalGeneration,
                 discovery_metadata: None,
@@ -415,29 +422,35 @@ mod tests {
         let role = mesh::NodeRole::Host { http_port: 9447 };
 
         register(&registry, &host, "one", &[]).await;
-        client.sync_from_peer_for_tests(&host).await;
-        let peer = client
-            .peers()
-            .await
-            .into_iter()
-            .find(|p| p.id == host.id())
-            .unwrap();
-        assert_eq!(peer.role, role);
-        assert!(mesh::routes_http_model(&peer, "test-model"));
+        let check_route = async |expected_role: &mesh::NodeRole, routable: bool| {
+            client.sync_from_peer_for_tests(&host).await;
+            let peer = client
+                .peers()
+                .await
+                .into_iter()
+                .find(|p| p.id == host.id())
+                .unwrap();
+            assert_eq!(&peer.role, expected_role);
+            assert_eq!(mesh::routes_http_model(&peer, "test-model"), routable);
+        };
+        check_route(&role, true).await;
 
         register(&registry, &host, "one", &[]).await;
         register(&registry, &host, "two", &[]).await;
         assert!(!unregister_runtime_instance(&registry, &host, "test-model", "one").await);
         assert!(!unregister_runtime_instance(&registry, &host, "test-model", "one").await);
         assert_eq!(host.role().await, role);
+        check_route(&role, true).await;
         assert!(unregister_runtime_instance(&registry, &host, "test-model", "two").await);
         assert_eq!(host.role().await, mesh::NodeRole::Worker);
+        check_route(&mesh::NodeRole::Worker, false).await;
 
         host.claim_host_role(mesh::HostRoleClaim::PluginInference, 9447)
             .await;
         register(&registry, &host, "three", &[]).await;
         assert!(unregister_runtime_instance(&registry, &host, "test-model", "three").await);
         assert_eq!(host.role().await, role);
+        check_route(&role, false).await;
         host.release_host_role(mesh::HostRoleClaim::PluginInference)
             .await;
         assert_eq!(host.role().await, mesh::NodeRole::Worker);

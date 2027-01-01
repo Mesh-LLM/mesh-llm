@@ -68,7 +68,7 @@ Explicit `--model` or `--gguf` arguments replace the configured startup model li
 
 Add `--join <invite>` to serve them on an existing mesh, or `--publish` to
 advertise your mesh for discovery; see [mesh setup](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md).
-Only call `/v1/systemone` through a client after its own `/v1/models` response
+Only call `/v1/systemone` through a client after its own `/mesh/v1/models` response
 advertises `system_one` for the selected model; seeing a model name alone is
 not sufficient. The chat model uses `/v1/chat/completions`. Loading both does
 not automatically route chat through Laya.
@@ -123,32 +123,24 @@ Then start a private node:
 mesh-llm serve --config /tmp/openjev.toml --mesh-name openjev --headless
 ```
 
-The worker must hold the complete model. Split serving is not supported for a
-System One read.
+DiffusionGemma needs the complete model on one worker for a System One read.
 
 ## Find System One models
 
-`GET /v1/models` advertises `system_one` only after the loaded backend proves
-it implements the endpoint. Query the local node to see both local and remote
-models visible through the mesh:
+Check the [Mesh catalog](/docs/capabilities/model-discovery/) on the node
+receiving the request. A model can have several providers. Look for one
+that is available and lists `system_one` in its `operations`.
 
 ```sh
-curl -s http://127.0.0.1:9337/v1/models \
-  | jq '.data[]
-      | select(.id != "mesh" and .id != "auto")
-      | select((.capabilities // []) | index("system_one"))
-      | {id, display_name, system_one_status, metadata}'
-```
-
-Print only model IDs that are safe to send to `/v1/systemone`:
-
-```sh
-curl -s http://127.0.0.1:9337/v1/models \
+curl -fsS 'http://127.0.0.1:9337/mesh/v1/models?available=true' \
   | jq -r '.data[]
-      | select(.id != "mesh" and .id != "auto")
-      | select((.capabilities // []) | index("system_one"))
+      | select(any(.providers[]; .available and (.operations | index("system_one"))))
       | .id'
 ```
+
+If `next_cursor` is present and non-null, request the next page with that
+cursor and the same filters. The OpenAI-compatible `/v1/models` list omits
+provider operations and decision-only models.
 
 Do not infer endpoint support from `metadata.workload_class` or architecture.
 Laya's primary workload is `decision`; DiffusionGemma's is
@@ -157,7 +149,7 @@ contract.
 
 ## Make a read
 
-Use the exact `id` returned by `/v1/models`. For the DiffusionGemma setup
+Use the exact `id` returned by `/mesh/v1/models`. For the DiffusionGemma setup
 above, that is the configured `openjev-latest` alias:
 
 ```sh
@@ -196,7 +188,7 @@ selection. The chat guardrail wrapper does not screen System One requests.
 compute accounting or a production OpenJEV compatibility guarantee.
 
 For Laya, replace `YOUR_DISCOVERED_LAYA_ID` below with its exact ID from
-`/v1/models`. Do not assume the ID is the filename or download reference; it
+`/mesh/v1/models`. Do not assume the ID is the filename or download reference; it
 can be a canonical Hugging Face ID or a content-hash ID. Object-valued `state`
 is also accepted:
 
@@ -246,5 +238,5 @@ These execution paths share the request and typed-answer contract:
   It can use the same configured aliases, but aliases must remain unique on a
   node. Use the discovered model ID when serving both backends.
 
-See the [OpenJEV setup and validation runbook](https://github.com/Mesh-LLM/mesh-llm/blob/main/docs/design/OPENJEV_SKIPPY_POC.md)
+See the [OpenJEV setup and validation runbook](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/OPENJEV_SKIPPY_POC.md)
 for worker configuration and the supported subset.

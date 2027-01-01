@@ -13,6 +13,7 @@ pub mod benchmark;
 pub(crate) mod benchmark_progress;
 pub(crate) mod benchmark_selection;
 pub(crate) mod matrix;
+pub(crate) mod measured_plan;
 pub(crate) mod metadata;
 pub(crate) mod output_report;
 pub(crate) mod output_types;
@@ -34,6 +35,7 @@ pub(crate) mod recommendation_writes;
 // `crate::gpus::tune::TuneDiagnostic` would need deep `module::type` paths.
 pub(crate) use benchmark_progress::*;
 pub(crate) use benchmark_selection::*;
+pub(crate) use measured_plan::*;
 pub(crate) use metadata::*;
 pub(crate) use output_emit::*;
 pub(crate) use output_launch::*;

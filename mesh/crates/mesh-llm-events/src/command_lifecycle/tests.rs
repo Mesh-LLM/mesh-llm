@@ -234,6 +234,7 @@ fn command_summary_sanitizer_rejects_conflicting_boolean_pairs() {
         "mesh-llm uninstall --keep-config --purge-config",
         "mesh-llm auth init --no-passphrase --keychain",
         "mesh-llm auth init --keychain --no-passphrase",
+        "mesh-llm benchmark tune --apply --launch-args",
     ] {
         assert!(
             CliCommandSummary::sanitize(summary).is_none(),
