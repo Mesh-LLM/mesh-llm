@@ -370,3 +370,69 @@ async fn a_missing_named_config_is_refused_before_the_runtime_loads() {
     let error = format!("{:#}", initialize(&options).await.unwrap_err());
     assert!(error.contains("privte.toml does not exist"), "{error}");
 }
+
+#[cfg(feature = "dynamic-native-runtime")]
+#[test]
+fn only_a_cpu_that_cannot_run_the_runtime_makes_a_restart_pointless() {
+    use super::super::native_runtime_install::{NativeRuntimeResolutionError, RejectedCandidate};
+    use skippy_ffi::NativeRuntimeLoadError::{self, CpuFeaturesMissing, Load};
+    use skippy_native_runtime::CandidateRejection;
+
+    let loader = |error: NativeRuntimeLoadError| {
+        cpu_cannot_run_native_runtime(&anyhow::Error::new(error).context("load native runtime"))
+    };
+    assert!(loader(CpuFeaturesMissing(vec!["AVX2"])));
+    // The library can be there at the next start.
+    assert!(!loader(Load("no libgomp.so.1".into())));
+
+    let refused = |remote_error: Option<&str>| {
+        let mut error = resolution_error(false)
+            .downcast::<NativeRuntimeResolutionError>()
+            .unwrap();
+        error.candidates = vec![RejectedCandidate {
+            id: "bundled".into(),
+            reasons: vec![CandidateRejection::CpuFeaturesMissing {
+                missing: vec!["avx2".into()],
+            }],
+        }];
+        error.catalogs.remote_error = remote_error.map(Into::into);
+        anyhow::Error::new(error)
+    };
+    assert!(cpu_cannot_run_native_runtime(&refused(None)));
+    // The release catalog can have a runtime for this CPU, once it's reachable.
+    let offline = refused(Some("no network yet"));
+    assert!(!cpu_cannot_run_native_runtime(&offline));
+}
+
+#[cfg(feature = "dynamic-native-runtime")]
+#[test]
+fn a_cpu_compatible_candidate_keeps_startup_retryable() {
+    use super::super::native_runtime_install::{NativeRuntimeResolutionError, RejectedCandidate};
+    use skippy_native_runtime::CandidateRejection::{CpuFeaturesMissing, CudaToolkitNotDetected};
+
+    let mut error = resolution_error(false)
+        .downcast::<NativeRuntimeResolutionError>()
+        .unwrap();
+    let cpu = CpuFeaturesMissing {
+        missing: vec!["avx2".into()],
+    };
+    let toolkit = CudaToolkitNotDetected { required: 12 };
+    error.candidates = vec![
+        RejectedCandidate {
+            id: "bundled".into(),
+            reasons: vec![cpu.clone()],
+        },
+        RejectedCandidate {
+            id: "cuda".into(),
+            reasons: vec![toolkit],
+        },
+    ];
+
+    // Installing the missing toolkit could make the CUDA runtime usable.
+    assert!(!cpu_cannot_run_native_runtime(&anyhow::Error::new(
+        error.clone()
+    )));
+    // If both builds require AVX2, installing the toolkit cannot help.
+    error.candidates[1].reasons.push(cpu);
+    assert!(cpu_cannot_run_native_runtime(&anyhow::Error::new(error)));
+}

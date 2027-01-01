@@ -10,6 +10,7 @@ use std::{
 };
 
 mod backend_selection;
+mod cpu_features;
 mod glibc;
 
 fn write_runtime(dir: &Path, version: &str, id: &str) {

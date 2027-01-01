@@ -1,6 +1,7 @@
 //! Local startup selection after an unavailable automatic runtime download.
 use super::*;
 use crate::system::native_runtime_install::NativeRuntimeFetchError;
+use crate::system::native_runtime_requirement::cpu_cannot_run_native_runtime;
 
 pub(super) fn resolve_after_install_error(
     err: anyhow::Error,
@@ -30,6 +31,10 @@ pub(super) fn resolve_after_install_error(
         allow_download = options.allow_download,
         "Failed to install a compatible MeshLLM native runtime during startup; stopping before Skippy FFI load"
     );
+    // The error names the missing features, and an install can't add them.
+    if cpu_cannot_run_native_runtime(&err) {
+        return Err(err);
+    }
     Err(err.context(startup_missing_native_runtime_guidance(options)))
 }
 

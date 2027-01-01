@@ -239,7 +239,18 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
     }
     let session = mesh_llm_commands::usage_reporting::ServeSession::start(&cli);
     let options = runtime_options_from_cli(cli);
-    runtime_session::run(options, explicit_surface, warning, session).await
+    let auto_update = options.auto_update;
+    let result = runtime_session::run(options, explicit_surface, warning, session).await;
+    match result {
+        // With `--auto-update` a later start may install a release that runs here.
+        Err(error) if !auto_update && cpu_cannot_run_native_runtime(&error) => {
+            report_fatal_error(&error).await;
+            Err(anyhow::Error::new(mesh_llm_events::ReportedExit(
+                mesh_llm_commands::setup::NO_RESTART_EXIT_CODE,
+            )))
+        }
+        result => result,
+    }
 }
 
 async fn emit_early_cli_process_event(

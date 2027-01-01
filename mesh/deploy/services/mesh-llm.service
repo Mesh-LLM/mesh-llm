@@ -12,6 +12,7 @@ EnvironmentFile=-@SERVICE_ENV_FILE@
 WorkingDirectory=%h
 Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=default.target
