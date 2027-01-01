@@ -15,6 +15,12 @@ function cloneHarness() {
   return JSON.parse(JSON.stringify(CHAT_HARNESS)) as typeof CHAT_HARNESS
 }
 
+function deferChatLoad() {
+  let finish!: (value: ChatState) => void
+  vi.mocked(loadChatState).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+  return finish
+}
+
 describe('useConversations', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -26,6 +32,225 @@ describe('useConversations', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
+
+  it('keeps a chat created while live history is loading', async () => {
+    const fallback = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    const finish = deferChatLoad()
+    const { result } = renderHook(() => useConversations(fallback, 'live'))
+    act(() => result.current.createConversation('new-live'))
+    await act(async () => {
+      finish({ ...cloneHarness(), activeConversationId: 'c2' })
+    })
+    expect(result.current.activeConversationId).toBe('new-live')
+    expect(result.current.conversations.map(({ id }) => id)).toEqual([
+      'new-live',
+      ...CHAT_HARNESS.conversations.map(({ id }) => id)
+    ])
+    expect(saveChatState).toHaveBeenLastCalledWith('live', expect.objectContaining({ threads: result.current.threads }))
+  })
+
+  it('keeps a pending rename without replacing the saved messages or importing other fixtures', async () => {
+    const fallback = cloneHarness()
+    const finish = deferChatLoad()
+    const { result } = renderHook(() => useConversations(fallback, 'harness'))
+    act(() => result.current.renameConversation('c1', 'My title'))
+    const saved = { id: 'saved', messageRole: 'user' as const, body: 'Saved earlier', timestamp: 'Yesterday' }
+    await act(async () => {
+      finish({
+        conversations: [{ id: 'c1', title: 'Old title', updatedAt: 'Yesterday', subtitle: 'Saved subtitle' }],
+        conversationGroups: [],
+        threads: { c1: [saved] },
+        activeConversationId: 'c1'
+      })
+    })
+
+    expect(result.current.conversations).toMatchObject([{ id: 'c1', title: 'My title', subtitle: 'Saved subtitle' }])
+    expect(result.current.threads).toEqual({ c1: [saved] })
+    expect(saveChatState).toHaveBeenLastCalledWith(
+      'harness',
+      expect.objectContaining({ conversations: result.current.conversations, threads: { c1: [saved] } })
+    )
+  })
+
+  it('applies thread edits and deletions in order when matching chats finish loading', async () => {
+    const fallback = cloneHarness()
+    const finish = deferChatLoad()
+    const { result } = renderHook(() => useConversations(fallback, 'harness'))
+    const message = { id: 'm', messageRole: 'user' as const, body: 'New prompt', timestamp: 'Now' }
+    act(() => {
+      result.current.updateThread('c2', [message])
+      result.current.renameConversation('c2', 'New name')
+      result.current.deleteConversation('c1')
+    })
+    await act(async () => finish({ ...cloneHarness(), activeConversationId: 'c1' }))
+
+    expect(result.current.conversations).toMatchObject([{ id: 'c2', title: 'New name' }])
+    expect(result.current.activeConversationId).toBe('c2')
+    expect(result.current.threads).toEqual({ c2: [message] })
+    expect(saveChatState).toHaveBeenLastCalledWith(
+      'harness',
+      expect.objectContaining({ activeConversationId: 'c2', threads: { c2: [message] } })
+    )
+  })
+
+  it('keeps a deletion during a same-scope refresh of previously saved live chats', async () => {
+    const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    const saved = { ...cloneHarness(), activeConversationId: 'c1' }
+    vi.mocked(loadChatState).mockResolvedValueOnce(saved)
+    const { result, rerender } = renderHook((data) => useConversations(data, 'live'), { initialProps: live })
+    await waitFor(() => expect(result.current.activeConversationId).toBe('c1'))
+    const finish = deferChatLoad()
+    rerender({ ...live })
+    act(() => result.current.deleteConversation('c1'))
+    await act(async () => finish(saved))
+    expect(result.current.conversations.map(({ id }) => id)).toEqual(['c2'])
+    expect(saveChatState).toHaveBeenLastCalledWith(
+      'live',
+      expect.objectContaining({ activeConversationId: 'c2', threads: { c2: saved.threads.c2 } })
+    )
+  })
+
+  it('ignores a pending selection that no longer exists when the other scope is open', async () => {
+    const harness = cloneHarness()
+    const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    const saved = cloneHarness()
+    saved.conversations[1].id = 'c3'
+    const finish = deferChatLoad()
+    const { result, rerender } = renderHook(
+      (scope: 'live' | 'harness') => useConversations(scope === 'live' ? live : harness, scope),
+      { initialProps: 'harness' as 'live' | 'harness' }
+    )
+    act(() => result.current.selectConversation('c2'))
+    rerender('live')
+    vi.mocked(saveChatState).mockClear()
+    const history = { ...saved, activeConversationId: 'c3' }
+    await act(async () => finish(history))
+    expect(result.current.activeConversationId).toBe('')
+    expect(saveChatState).not.toHaveBeenCalled()
+    vi.mocked(loadChatState).mockResolvedValueOnce(history)
+    await act(async () => rerender('harness'))
+    expect(result.current.activeConversationId).toBe('c3')
+  })
+
+  it('saves only a newly created chat when the stored history was explicitly emptied', async () => {
+    const fallback = cloneHarness()
+    const finish = deferChatLoad()
+    const { result } = renderHook(() => useConversations(fallback, 'harness'))
+    act(() => result.current.createConversation('new'))
+    await act(async () => finish({ conversations: [], conversationGroups: [], threads: {}, activeConversationId: '' }))
+    expect(result.current.conversations.map(({ id }) => id)).toEqual(['new'])
+    expect(saveChatState).toHaveBeenLastCalledWith(
+      'harness',
+      expect.objectContaining({ activeConversationId: 'new', threads: { new: [] } })
+    )
+  })
+
+  it('keeps the latest streamed message and restored history when React batches edits with hydration', async () => {
+    const fallback = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    const finish = deferChatLoad()
+    const { result } = renderHook(() => useConversations(fallback, 'live'))
+    act(() => result.current.createConversation('stream'))
+    const message = { id: 'm', messageRole: 'assistant' as const, body: 'Answer', timestamp: 'Now' }
+    await act(async () => {
+      result.current.updateThread('stream', [{ ...message, body: 'An' }])
+      result.current.updateThread('stream', [message])
+      finish({ ...cloneHarness(), activeConversationId: 'c2' })
+    })
+
+    const threads = { ...CHAT_HARNESS.threads, stream: [message] }
+    expect(result.current.activeConversationId).toBe('stream')
+    expect(result.current.threads).toEqual(threads)
+    expect(saveChatState).toHaveBeenLastCalledWith('live', expect.objectContaining({ threads }))
+  })
+
+  it('keeps edits batched with a fallback refresh when storage is empty', async () => {
+    const original = cloneHarness()
+    const updated = cloneHarness()
+    updated.conversations[0].title = 'Changed fixture'
+    const { result, rerender } = renderHook((data) => useConversations(data, 'harness'), { initialProps: original })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    let finish!: () => void
+    vi.mocked(loadChatState).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(undefined))))
+    rerender(updated)
+    const message = { id: 'm', messageRole: 'assistant' as const, body: 'Answer', timestamp: 'Now' }
+    await act(async () => {
+      result.current.createConversation('stream')
+      result.current.updateThread('stream', [message])
+      finish()
+    })
+    expect(result.current.threads.stream).toEqual([message])
+    expect(saveChatState).toHaveBeenLastCalledWith(
+      'harness',
+      expect.objectContaining({ threads: result.current.threads })
+    )
+  })
+
+  it('keeps harness chats out of live history when both reads are pending during a round trip', async () => {
+    const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    const harness = cloneHarness()
+    let finish!: (value: ChatState) => void
+    const history = new Promise<ChatState>((resolve) => (finish = resolve))
+    vi.mocked(loadChatState).mockImplementation((scope) => (scope === 'live' ? history : new Promise(() => {})))
+    const { result, rerender } = renderHook(
+      (scope: 'live' | 'harness') => useConversations(scope === 'live' ? live : harness, scope),
+      { initialProps: 'live' as 'live' | 'harness' }
+    )
+    rerender('harness')
+    act(() => result.current.createConversation('harness-only'))
+    rerender('live')
+    await act(async () => {
+      finish({ ...cloneHarness(), activeConversationId: 'c2' })
+    })
+    expect(result.current.threads).not.toHaveProperty('harness-only')
+    expect(result.current.activeConversationId).toBe('c2')
+    expect(saveChatState).not.toHaveBeenCalledWith('live', expect.anything())
+  })
+
+  it.each(['before', 'after'])(
+    'saves new live messages when history resolves %s returning from the harness',
+    async (timing) => {
+      const returnFirst = timing === 'after'
+      const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+      const harness = cloneHarness()
+      let finish!: (value: ChatState) => void
+      const history = new Promise<ChatState>((resolve) => (finish = resolve))
+      vi.mocked(loadChatState).mockImplementation((scope) => (scope === 'live' ? history : new Promise(() => {})))
+      const { result, rerender } = renderHook(
+        (scope: 'live' | 'harness') => useConversations(scope === 'live' ? live : harness, scope),
+        { initialProps: 'live' as 'live' | 'harness' }
+      )
+      act(() => result.current.createConversation('live-only'))
+      const messages = [{ id: 'm', messageRole: 'user' as const, body: 'Keep this live edit', timestamp: 'Now' }]
+      act(() => result.current.updateThread('live-only', messages))
+      rerender('harness')
+      act(() => result.current.createConversation('harness-only'))
+      if (returnFirst) rerender('live')
+      vi.mocked(saveChatState).mockClear()
+      await act(async () => {
+        finish({ ...cloneHarness(), activeConversationId: 'c2' })
+      })
+      expect(result.current.activeConversationId).toBe(returnFirst ? 'live-only' : 'harness-only')
+      expect(result.current.threads).not.toHaveProperty(returnFirst ? 'harness-only' : 'live-only')
+      expect(saveChatState).toHaveBeenCalledWith(
+        'live',
+        expect.objectContaining({
+          activeConversationId: 'live-only',
+          threads: { ...CHAT_HARNESS.threads, 'live-only': messages }
+        })
+      )
+      if (!returnFirst) {
+        // Reopening live history reads the merged save, not the original pending snapshot.
+        const saved = vi.mocked(saveChatState).mock.calls.findLast(([scope]) => scope === 'live')
+        vi.mocked(loadChatState).mockResolvedValueOnce(saved?.[1])
+        await act(async () => rerender('live'))
+        expect(result.current.activeConversationId).toBe('live-only')
+        expect(result.current.threads['live-only']).toEqual(messages)
+        expect(result.current.threads).not.toHaveProperty('harness-only')
+      }
+    }
+  )
 
   it('restores the persisted active conversation id on hydration', async () => {
     const persistedState: ChatState = {

@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { openDB, unwrap, type DBSchema, type IDBPDatabase } from 'idb'
 import type { ConversationGroup, ThreadMessage } from '@/features/app-tabs/types'
 import type { ChatConversation } from '@/features/chat/lib/chat-types'
 
@@ -15,6 +15,8 @@ type StoredChatStateEnvelope = {
   schemaVersion: 1
   savedAt: number
   recovery?: true
+  offline?: true
+  deletedIds?: string[]
   state: ChatState
 }
 
@@ -26,6 +28,8 @@ type StoredFiles = string[]
 type ResolvedStoredChatState = {
   savedAt: number
   isRecovery: boolean
+  offline?: boolean
+  deletedIds?: string[]
   state: ChatState
 }
 
@@ -288,6 +292,8 @@ function isStoredChatStateEnvelope(value: unknown): value is StoredChatStateEnve
     typeof value.savedAt === 'number' &&
     Number.isFinite(value.savedAt) &&
     (value.recovery === undefined || value.recovery === true) &&
+    (value.deletedIds === undefined ||
+      (Array.isArray(value.deletedIds) && value.deletedIds.every((id) => typeof id === 'string'))) &&
     isChatState(value.state)
   )
 }
@@ -297,6 +303,8 @@ function resolveStoredChatState(record: unknown): ResolvedStoredChatState | unde
     return {
       savedAt: record.savedAt,
       isRecovery: record.recovery === true,
+      offline: record.offline === true,
+      deletedIds: record.deletedIds,
       state: prepareChatStateForStorage(record.state)
     }
   }
@@ -318,6 +326,26 @@ function newestStoredChatState(
 ): ResolvedStoredChatState | undefined {
   if (!indexedState) return localState
   if (!localState) return indexedState
+  // An offline save never saw the database. Time alone cannot make it a replacement.
+  if (localState.offline) {
+    const local = localState.state
+    const indexed = indexedState.state
+    const ids = new Set([...local.conversations.map(({ id }) => id), ...(localState.deletedIds ?? [])])
+    const restored = indexed.conversations.filter(({ id }) => !ids.has(id))
+    const restoredGroups = pruneConversationGroups(indexed.conversationGroups, new Set(restored.map(({ id }) => id)))
+    return {
+      ...localState,
+      state: prepareChatStateForStorage({
+        ...local,
+        conversations: [...local.conversations, ...restored],
+        threads: { ...indexed.threads, ...local.threads },
+        conversationGroups: [
+          ...local.conversationGroups,
+          ...restoredGroups.filter((group) => group.conversationIds.length)
+        ]
+      })
+    }
+  }
   if (localState.savedAt !== indexedState.savedAt) {
     return localState.savedAt > indexedState.savedAt ? localState : indexedState
   }
@@ -404,9 +432,11 @@ function saveLocalChatState(scope: ChatStorageScope, envelope: StoredChatStateEn
     try {
       storage.setItem(
         LOCAL_STORAGE_KEYS[scope],
-        JSON.stringify(
-          createStoredChatStateEnvelope(createLocalRecoveryState(envelope.state), envelope.savedAt, { recovery: true })
-        )
+        JSON.stringify({
+          ...envelope,
+          recovery: true,
+          state: createLocalRecoveryState(envelope.state)
+        })
       )
     } catch (recoveryError) {
       void recoveryError
@@ -432,57 +462,11 @@ function v1SavedAt(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-async function readV1ChatState(): Promise<StoredChatStateEnvelope | undefined> {
-  if (typeof indexedDB === 'undefined') return undefined
-
-  return new Promise((resolve) => {
-    let db: IDBDatabase | undefined
-    const openRequest = indexedDB.open(DB_NAME)
-
-    openRequest.onerror = () => resolve(undefined)
-    openRequest.onupgradeneeded = () => {
-      openRequest.transaction?.abort()
-    }
-    openRequest.onsuccess = () => {
-      db = openRequest.result
-      try {
-        if (db.version >= DB_VERSION) {
-          db.close()
-          resolve(undefined)
-          return
-        }
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.close()
-          resolve(undefined)
-          return
-        }
-
-        const tx = db.transaction(STORE_NAME, 'readonly')
-        const store = tx.objectStore(STORE_NAME)
-        const getRequest = store.get(V1_STATE_KEY)
-
-        getRequest.onsuccess = () => {
-          db?.close()
-          const record: unknown = getRequest.result
-          if (!isRecord(record) || !isChatState(record.state)) {
-            resolve(undefined)
-            return
-          }
-
-          resolve(createStoredChatStateEnvelope(record.state, v1SavedAt(record.updatedAt)))
-        }
-        getRequest.onerror = () => {
-          db?.close()
-          resolve(undefined)
-        }
-      } catch {
-        db?.close()
-        resolve(undefined)
-      }
-    }
-  })
-}
-
+// While IndexedDB is unread, only chats seen locally can be treated as deleted.
+const offlineChatIds = new Map<ChatStorageScope, Set<string>>()
+// A clear invalidates older reads and saves that have not yet joined the write queue.
+const clearGeneration = { live: 0, harness: 0 }
+const pendingLoads: Partial<Record<ChatStorageScope, Promise<ChatState | undefined>>> = {}
 let openPromise: Promise<IDBPDatabase<ChatDB>> | null = null
 
 async function openChatDB(): Promise<IDBPDatabase<ChatDB>> {
@@ -495,40 +479,59 @@ async function openChatDB(): Promise<IDBPDatabase<ChatDB>> {
   return openPromise
 }
 
-async function openChatDBOnce(): Promise<IDBPDatabase<ChatDB>> {
-  const migratedState = await readV1ChatState()
-
-  const db = await openDB<ChatDB>(DB_NAME, DB_VERSION, {
+function openChatDBOnce(): Promise<IDBPDatabase<ChatDB>> {
+  return openDB<ChatDB>(DB_NAME, DB_VERSION, {
     upgrade(database, oldVersion, _newVersion, transaction) {
-      const hasExistingStore = oldVersion < 2 && database.objectStoreNames.contains(STORE_NAME)
-      const shouldRecreateLegacyStore = hasExistingStore && transaction.objectStore(STORE_NAME).keyPath !== null
-
-      if (shouldRecreateLegacyStore) {
-        database.deleteObjectStore(STORE_NAME)
-      }
+      transaction.done.catch(() => {
+        if (oldVersion === 1 && !offlineChatIds.has('live')) offlineChatIds.set('live', new Set())
+      })
       if (!database.objectStoreNames.contains(STORE_NAME)) {
         database.createObjectStore(STORE_NAME)
+        return
+      }
+
+      // Keep the read, schema change and write in the same version-change transaction.
+      const tx = unwrap(transaction)
+      const store = tx.objectStore(STORE_NAME)
+      const read = store.get(V1_STATE_KEY)
+      read.onsuccess = () => {
+        try {
+          const record: unknown = read.result
+          const envelope =
+            isRecord(record) && isChatState(record.state)
+              ? createStoredChatStateEnvelope(record.state, v1SavedAt(record.updatedAt))
+              : undefined
+
+          if (store.keyPath !== null) {
+            tx.db.deleteObjectStore(STORE_NAME)
+            tx.db.createObjectStore(STORE_NAME)
+          }
+          if (envelope) tx.objectStore(STORE_NAME).put(envelope, STATE_KEYS.live)
+        } catch {
+          tx.abort()
+        }
       }
     }
   })
-
-  if (migratedState) {
-    try {
-      await db.put(STORE_NAME, migratedState, STATE_KEYS.live)
-    } catch (error) {
-      void error
-    }
-  }
-
-  return db
 }
 
-export async function loadChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
-  const localState = loadLocalChatState(scope)
+export function loadChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
+  return (pendingLoads[scope] ??= readChatState(scope).finally(() => {
+    delete pendingLoads[scope]
+  }))
+}
 
+async function readChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
+  const generation = clearGeneration[scope]
   try {
     const db = await openChatDB()
-    const indexedState = resolveStoredChatState(await db.get(STORE_NAME, STATE_KEYS[scope]))
+    const tx = db.transaction(STORE_NAME, 'readonly')
+    const [record] = await Promise.all([tx.store.get(STATE_KEYS[scope]), tx.done])
+    if (generation !== clearGeneration[scope]) return undefined
+    // Another tab may have replaced an offline deletion while IndexedDB was opening.
+    const localState = loadLocalChatState(scope)
+    const indexedState = resolveStoredChatState(record)
+    offlineChatIds.delete(scope)
     const selectedState = newestStoredChatState(indexedState, localState)
     if (
       selectedState &&
@@ -541,8 +544,14 @@ export async function loadChatState(scope: ChatStorageScope): Promise<ChatState 
       })
     }
 
-    return selectedState && (await restoreFiles(db, scope, selectedState.state))
+    const restored = selectedState && (await restoreFiles(db, scope, selectedState.state))
+    return generation === clearGeneration[scope] ? restored : undefined
   } catch {
+    if (generation !== clearGeneration[scope]) return undefined
+    const localState = loadLocalChatState(scope)
+    const known = new Set(localState?.deletedIds)
+    for (const { id } of localState?.state.conversations ?? []) known.add(id)
+    offlineChatIds.set(scope, known)
     return localState?.state
   }
 }
@@ -644,16 +653,33 @@ function queueChatStateWrite(
   return queueWrite(scope, () => writeChatState({ scope, envelope, files, onlyIfNewer }))
 }
 
-export function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
+export async function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
+  // A save started before hydration can only be safe if there was no history to restore.
+  const generation = clearGeneration[scope]
+  const pending = pendingLoads[scope]
+  if ((pending && (await pending)) || generation !== clearGeneration[scope]) return
+
   const persistedState = prepareChatStateForStorage(state)
   const envelope = createStoredChatStateEnvelope(
     mapThreadMessages(persistedState, (message) => withDocumentContents(message))
   )
+  const known = offlineChatIds.get(scope)
+  if (known) {
+    // A successful reopen alone cannot tell us which chats are still in the database.
+    const current = new Set(state.conversations.map(({ id }) => id))
+    if (!current.size && !known.size) return
+    const deletedIds = [...known].filter((id) => !current.has(id))
+    for (const id of current) known.add(id)
+    saveLocalChatState(scope, { ...envelope, offline: true, deletedIds })
+    return
+  }
   saveLocalChatState(scope, envelope)
   return queueChatStateWrite(scope, envelope, { files: collectFiles(persistedState) })
 }
 
 export function clearChatState(scope: ChatStorageScope): Promise<void> {
+  clearGeneration[scope]++
+  offlineChatIds.get(scope)?.clear()
   clearLocalChatState(scope)
   // Queued, because a save that is still running would write the chats again.
   return queueWrite(scope, async () => {
