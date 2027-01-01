@@ -325,3 +325,92 @@ async fn a_malformed_index_costs_a_full_exchange_and_never_a_heartbeat() {
     b.close_endpoint().await;
     responder.abort();
 }
+
+#[tokio::test]
+async fn replacing_a_connection_allows_a_sequence_reset_and_ignores_its_draining_streams() {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let listener = listen(&sender);
+    let conn = connect(&receiver, &sender).await;
+    let old_id = conn.stable_id().wrapping_add(1);
+    let id = sender.id();
+    // The restarted peer has a lower sequence than its previous process.
+    let restart = route_order::snapshot(&sender, &receiver, false).await;
+    let old = route_order::snapshot(&sender, &receiver, true).await;
+    let (delayed, _) = receiver
+        .receive_gossip_reply(id, old_id, V1, &old)
+        .await
+        .unwrap();
+    receiver.remember_incoming_connection(id, &conn).await;
+    let (first, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &restart)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    receiver
+        .apply_gossip_reply(id, delayed, 5, false)
+        .await
+        .unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+    let (another, _) = receiver
+        .receive_first_gossip(id, old_id, V1, &old)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, another).await.unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+
+    let (next, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &old)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, next).await.unwrap();
+    route_order::assert_route(&receiver, &sender, true).await;
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+    within(listener).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_draining_stream_stays_retired_after_its_replacement_disconnects() {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let accept = || async { sender.endpoint.accept().await.unwrap().await.unwrap() };
+    let (old, _old_peer) = tokio::join!(connect(&receiver, &sender), within(accept()));
+    let (new, _new_peer) = tokio::join!(connect(&receiver, &sender), within(accept()));
+    let id = sender.id();
+    let withdrawal = route_order::snapshot(&sender, &receiver, false).await;
+    let stale = route_order::snapshot(&sender, &receiver, true).await;
+    receiver.remember_incoming_connection(id, &old).await;
+    let (delayed, _) = receiver
+        .receive_gossip_reply(id, old.stable_id(), V1, &stale)
+        .await
+        .unwrap();
+    receiver.remember_incoming_connection(id, &new).await;
+    let (first, _) = receiver
+        .receive_first_gossip(id, new.stable_id(), V1, &withdrawal)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+
+    new.close(0u32.into(), b"test disconnect");
+    receiver.remove_closed_connection(id, new.stable_id()).await;
+    receiver
+        .apply_gossip_reply(id, delayed, 5, false)
+        .await
+        .unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+    let (late, _) = receiver
+        .receive_first_gossip(id, old.stable_id(), V1, &stale)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, late).await.unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+    {
+        let state = receiver.state.lock().await;
+        let record = NodeRecord::decode(state.node_records.get(&id).unwrap().body()).unwrap();
+        assert!(record.hosted_models.is_empty());
+    }
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+}

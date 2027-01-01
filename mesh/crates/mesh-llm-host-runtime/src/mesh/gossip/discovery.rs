@@ -361,7 +361,7 @@ mod tests {
     use super::super::tests::{test_addr, test_announcement};
     use super::*;
     use crate::mesh::connections::encode_endpoint_addr_token;
-    use crate::protocol::{STREAM_GOSSIP, connect_mesh, connection_protocol};
+    use crate::protocol::{STREAM_GOSSIP, connect_mesh};
     use mesh_llm_membership::connection_reservation::{
         PendingConnectionAttemptOwner, PendingConnectionOutcome, PendingConnectionReservation,
     };
@@ -609,9 +609,7 @@ mod tests {
             let mut tag = [0];
             recv.read_exact(&mut tag).await.unwrap();
             assert_eq!(tag, [STREAM_GOSSIP]);
-            receiver
-                .handle_gossip_stream(sender.id(), connection_protocol(&conn), send, recv)
-                .await?;
+            receiver.handle_gossip_stream(&conn, send, recv).await?;
             Ok::<_, anyhow::Error>(conn)
         };
         let ((), _connection) = tokio::time::timeout(Duration::from_secs(20), async {
@@ -630,14 +628,9 @@ mod tests {
                 assert!(!state.peers.contains_key(&peer.id()));
                 state.pending_connections[&peer.id()].waiter(peer.id())
             };
-            peer.handle_gossip_stream(
-                receiver.id(),
-                connection_protocol(&cached_remote),
-                send,
-                recv,
-            )
-            .await
-            .unwrap();
+            peer.handle_gossip_stream(&cached_remote, send, recv)
+                .await
+                .unwrap();
             receiver.await_pending_connection(waiter).await.unwrap();
         })
         .await

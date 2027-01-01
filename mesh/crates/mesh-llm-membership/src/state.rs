@@ -4,12 +4,28 @@ use crate::connection_reservation::PendingConnectionHandshake;
 use crate::peer_state::PeerInfo;
 use crate::requirements::MeshRequirementRejectionEvent;
 use crate::signed_record::{CACHE_AFFINITY_RECORD, HeldRecords, NODE_RECORD};
-use iroh::{EndpointId, endpoint::Connection};
+use iroh::{
+    EndpointId,
+    endpoint::{Connection, WeakConnectionHandle},
+};
 use mesh_llm_identity::{OwnershipStatus, SignedNodeOwnership};
 use std::collections::{HashMap, HashSet, VecDeque};
 
+/// The sender's own record can restart its sequence on a new connection.
+/// Records learned from relays never set this value.
+#[derive(Clone, Copy, Debug)]
+pub struct DirectSnapshot {
+    pub connection_id: usize,
+    /// Absent for legacy announcements and when no matching record was verified.
+    pub seq: Option<u64>,
+}
+
 pub struct MembershipState {
     pub peers: HashMap<EndpointId, PeerInfo>,
+    pub direct_snapshots: HashMap<EndpointId, DirectSnapshot>,
+    /// Old streams can outlive both their replacement and the peer entry.
+    /// Track the old identity without keeping the transport open.
+    pub(crate) retired_connections: HashMap<usize, WeakConnectionHandle>,
     pub connections: HashMap<EndpointId, Connection>,
     pub pending_connections: HashMap<EndpointId, PendingConnectionHandshake>,
     pub next_pending_connection_attempt: u64,
@@ -70,6 +86,8 @@ impl Default for MembershipState {
     fn default() -> Self {
         Self {
             peers: HashMap::new(),
+            direct_snapshots: HashMap::new(),
+            retired_connections: HashMap::new(),
             connections: HashMap::new(),
             pending_connections: HashMap::new(),
             next_pending_connection_attempt: 1,
@@ -93,6 +111,36 @@ impl Default for MembershipState {
 }
 
 impl MembershipState {
+    /// Retire a replaced connection under the same lock as its replacement.
+    pub fn track_connection(&mut self, id: EndpointId, conn: Connection) -> Option<Connection> {
+        let current = conn.stable_id();
+        let replaced = self.connections.insert(id, conn)?;
+        if replaced.stable_id() != current {
+            self.retired_connections
+                .insert(replaced.stable_id(), replaced.weak_handle());
+        }
+        Some(replaced)
+    }
+
+    pub fn stale_direct_snapshot(&self, id: &EndpointId, incoming: DirectSnapshot) -> bool {
+        // An outgoing handshake can precede connection installation. After
+        // replacement, streams draining on the retired connection lose.
+        if self
+            .retired_connections
+            .get(&incoming.connection_id)
+            .is_some_and(|old| old.upgrade().is_some())
+            || self.connections.get(id).is_some_and(|conn| {
+                conn.stable_id() != incoming.connection_id && conn.close_reason().is_none()
+            })
+        {
+            return true;
+        }
+        self.direct_snapshots.get(id).is_some_and(|last| {
+            last.connection_id == incoming.connection_id
+                && matches!((last.seq, incoming.seq), (Some(old), Some(new)) if old > new)
+        })
+    }
+
     pub fn peer_has_observed_liveness(&self, peer: &PeerInfo) -> bool {
         crate::peer_state::peer_has_observed_liveness(
             peer,

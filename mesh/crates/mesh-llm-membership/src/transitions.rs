@@ -81,6 +81,7 @@ impl MembershipState {
 
     /// Stop holding (and so relaying) any signed record for `id`.
     pub fn forget_signed_records(&mut self, id: &EndpointId) {
+        self.direct_snapshots.remove(id);
         self.node_records.remove(id);
         self.cache_affinity_records.remove(id);
     }
@@ -287,6 +288,9 @@ impl MembershipState {
         self.direct_path_request_last_at
             .retain(|_, ts| ts.elapsed() < direct_path_cooldown);
         let peers = &self.peers;
+        self.retired_connections
+            .retain(|_, conn| conn.upgrade().is_some());
+        self.direct_snapshots.retain(|id, _| peers.contains_key(id));
         self.node_records.retain(|id| peers.contains_key(id));
         self.cache_affinity_records
             .retain(|id| peers.contains_key(id));

@@ -26,6 +26,7 @@ use mesh_llm_membership::signed_record::{
     CACHE_AFFINITY_RECORD, HeldRecords, NODE_RECORD, RecordAdmission, RecordError, RecordHeader,
     RecordSkip, VerifiedRecord,
 };
+use mesh_llm_membership::state::DirectSnapshot;
 use mesh_llm_protocol::COMPACT_GOSSIP_SUBPROTOCOL;
 use mesh_llm_protocol::decode_limit::{cache_affinity_fits, node_record_memory};
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
@@ -45,6 +46,7 @@ pub(crate) use verification::VerificationGate;
 
 impl Node {
     pub(super) async fn collect_outbound_gossip(&self) -> OutboundGossip {
+        let _snapshot = self.gossip_snapshot.lock().await;
         self.collect_gossip(self.collect_announcements().await, Detail::Full)
             .await
     }
@@ -55,6 +57,11 @@ impl Node {
         remote: EndpointId,
         detail: Detail<'_>,
     ) -> OutboundGossip {
+        let _snapshot = if detail.opens_exchange() {
+            Some(self.gossip_snapshot.lock().await)
+        } else {
+            None
+        };
         let mut announcements = self.collect_announcements().await;
         announcements.retain(|ann| ann.addr.id != remote);
         self.collect_gossip(announcements, detail).await
@@ -79,6 +86,7 @@ impl Node {
     /// Gossip describing only this node: its own announcement and signed
     /// records, with no rebroadcast of other peers.
     pub(super) async fn collect_own_outbound_gossip(&self) -> OutboundGossip {
+        let _snapshot = self.gossip_snapshot.lock().await;
         let local = self.snapshot_local_announcement_data().await;
         let announcements = vec![self.build_local_announcement(local)];
         self.collect_signed_records(announcements, Detail::Full)
@@ -204,13 +212,23 @@ impl Node {
         self.requires_signed_gossip().await || self.has_peer_evidence_verifier().await
     }
 
-    /// Verify off the membership lock and commit against the current sequence.
-    /// The records that the index names are for `apply_named_records`.
     pub(super) async fn resolve_inbound_gossip(
         &self,
         remote: EndpointId,
-        mut inbound: InboundGossip,
+        inbound: InboundGossip,
     ) -> (Vec<Announcement>, NamedRecords) {
+        let (announcements, named, _) = self.resolve_gossip_records(remote, inbound, None).await;
+        (announcements, named)
+    }
+
+    /// Verify off the membership lock and commit against the current sequence.
+    /// The records that the index names are for `apply_named_records`.
+    pub(super) async fn resolve_gossip_records(
+        &self,
+        remote: EndpointId,
+        mut inbound: InboundGossip,
+        connection_id: Option<usize>,
+    ) -> (Vec<Announcement>, NamedRecords, Option<DirectSnapshot>) {
         // Only a peer this node would relay describes other nodes, so a
         // client cannot plant peers here for this node to dial and report on.
         if !self.relays_peer(remote).await {
@@ -226,11 +244,28 @@ impl Node {
         let cache_count = inbound.signed_cache_affinity.len();
         let prepared = self.prepare_gossip_records(remote, &mut inbound).await;
         let verification_completed = prepared.is_some();
-        let prepared = prepared.unwrap_or_default();
+        let mut prepared = prepared.unwrap_or_default();
+        let snapshot = connection_id.map(|connection_id| DirectSnapshot {
+            connection_id,
+            seq: prepared.direct_route_sequence(remote, &inbound.announcements),
+        });
         let local_id = self.endpoint.id();
         let (mut node_records, cache_affinity, named, named_ids) = {
             let mut state = self.state.lock().await;
             let now = current_time_unix_ms();
+            // A late stream must not replace the sender's newer relayed copy
+            // either. Its descriptions of third parties remain independent.
+            let stale = snapshot.is_some_and(|s| state.stale_direct_snapshot(&remote, s));
+            if stale {
+                prepared
+                    .nodes
+                    .retain(|node| node.record.endpoint_id() != remote);
+                prepared
+                    .caches
+                    .retain(|(record, _)| record.endpoint_id() != remote);
+            } else if let Some(snapshot) = snapshot.filter(|s| s.seq.is_some()) {
+                state.direct_snapshots.insert(remote, snapshot);
+            }
             let node_records = admit_node_records(
                 &mut state.node_records,
                 local_id,
@@ -248,8 +283,9 @@ impl Node {
             // A sender that no longer signs its own records (for example, it
             // was downgraded) is described only by its unsigned entry, so
             // stop relaying the records we hold for it.
-            let may_forget = !strict_mesh && verification_completed && describes_sender;
+            let may_forget = !strict_mesh && verification_completed && describes_sender && !stale;
             if may_forget && !prepared.sender_node_record_present {
+                state.direct_snapshots.remove(&remote);
                 state.node_records.remove(&remote);
             }
             if may_forget && !prepared.sender_cache_record_present {
@@ -296,7 +332,7 @@ impl Node {
             unsigned_applied,
             "gossip: resolved signed records"
         );
-        (announcements, named)
+        (announcements, named, snapshot)
     }
 }
 

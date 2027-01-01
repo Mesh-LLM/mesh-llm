@@ -21,6 +21,7 @@ use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{EndpointAddr, EndpointId};
 use mesh_llm_membership::peer_index::PeerIndex;
 use mesh_llm_membership::peer_state::PeerInfo;
+use mesh_llm_membership::state::DirectSnapshot;
 use mesh_llm_protocol::COMPACT_GOSSIP_SUBPROTOCOL;
 use prost::Message;
 use std::time::Duration;
@@ -82,7 +83,9 @@ impl Node {
         // Before the decode, so that the decoded message never waits for the remote.
         let _ = recv.read_to_end(0).await;
 
-        let (reply, theirs) = self.receive_gossip_reply(remote, protocol, &buf).await?;
+        let (reply, theirs) = self
+            .receive_gossip_reply(remote, conn.stable_id(), protocol, &buf)
+            .await?;
         drop(buf);
         if let Some(sent) = sent {
             self.follow_up(conn, send, remote, &sent, theirs).await;
@@ -95,6 +98,7 @@ impl Node {
     pub(in crate::mesh) async fn receive_gossip_reply(
         &self,
         remote: EndpointId,
+        connection_id: usize,
         protocol: ControlProtocol,
         buf: &[u8],
     ) -> Result<(ReceivedGossip, Option<PeerIndex>)> {
@@ -103,7 +107,7 @@ impl Node {
             .await?;
         let theirs = inbound.peer_index.clone();
         let reply = self
-            .resolve_direct_gossip(remote, turn, inbound, plugin_keys)
+            .resolve_direct_gossip(remote, connection_id, turn, inbound, plugin_keys)
             .await;
         Ok((reply, theirs))
     }
@@ -111,13 +115,17 @@ impl Node {
     async fn resolve_direct_gossip(
         &self,
         remote: EndpointId,
+        connection_id: usize,
         turn: Option<OwnedSemaphorePermit>,
         inbound: InboundGossip,
         plugin_keys: Announced,
     ) -> ReceivedGossip {
-        let (announcements, named) = self.resolve_inbound_gossip(remote, inbound).await;
+        let (announcements, named, snapshot) = self
+            .resolve_gossip_records(remote, inbound, Some(connection_id))
+            .await;
         ReceivedGossip {
             announcements,
+            snapshot,
             plugin_keys,
             named,
             _turn: turn,
@@ -131,8 +139,14 @@ impl Node {
         rtt_ms: u32,
         discover_peers: bool,
     ) -> Result<()> {
-        self.apply_gossip_announcements(remote, rtt_ms, &reply.announcements, discover_peers)
-            .await?;
+        self.apply_gossip_announcements(
+            remote,
+            rtt_ms,
+            &reply.announcements,
+            discover_peers,
+            reply.snapshot,
+        )
+        .await?;
         self.store_plugin_keys_if_admitted(remote, reply.plugin_keys)
             .await;
         drop(reply.announcements);
@@ -435,13 +449,16 @@ impl Node {
 
     pub(in crate::mesh) async fn handle_gossip_stream(
         &self,
-        remote: EndpointId,
-        protocol: ControlProtocol,
+        conn: &Connection,
         mut send: SendStream,
         mut recv: RecvStream,
     ) -> Result<()> {
+        let remote = conn.remote_id();
+        let protocol = connection_protocol(conn);
         let buf = read_pre_admission_frame(&mut recv).await?;
-        let (mut first, theirs) = self.receive_first_gossip(remote, protocol, &buf).await?;
+        let (mut first, theirs) = self
+            .receive_first_gossip(remote, conn.stable_id(), protocol, &buf)
+            .await?;
         drop(buf);
         let expects_push = theirs.as_ref().is_some_and(PeerIndex::is_complete);
         let mut scope = self.reply_scope(remote).await;
@@ -494,6 +511,7 @@ impl Node {
     pub(in crate::mesh) async fn receive_first_gossip(
         &self,
         remote: EndpointId,
+        connection_id: usize,
         protocol: ControlProtocol,
         buf: &[u8],
     ) -> Result<(ReceivedGossip, Option<PeerIndex>)> {
@@ -502,7 +520,7 @@ impl Node {
             .await?;
         let theirs = records_held_by_sender(&inbound);
         let first = self
-            .resolve_direct_gossip(remote, turn, inbound, plugin_keys)
+            .resolve_direct_gossip(remote, connection_id, turn, inbound, plugin_keys)
             .await;
         let context = AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION));
         self.validate_and_capture_inbound_gossip(protocol, &first.announcements, context)
@@ -515,12 +533,12 @@ impl Node {
         remote: EndpointId,
         first: ReceivedGossip,
     ) -> Result<()> {
-        self.apply_announced_peers(
-            remote,
+        self.apply_announced_peers_with_context(
             &first.announcements,
-            None,
-            Some(NODE_PROTOCOL_GENERATION),
-            true,
+            AnnouncedPeerContext {
+                snapshot: first.snapshot,
+                ..AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION))
+            },
         )
         .await?;
         self.store_plugin_keys_if_admitted(remote, first.plugin_keys)
@@ -563,6 +581,7 @@ impl Node {
 /// A first frame or a reply, validated but not yet applied to the peer table.
 pub(crate) struct ReceivedGossip {
     pub(super) announcements: Vec<(EndpointAddr, PeerAnnouncement)>,
+    snapshot: Option<DirectSnapshot>,
     /// Stored only once the sender is admitted.
     pub(super) plugin_keys: Announced,
     /// Applied after the rest.
@@ -583,6 +602,7 @@ impl ReceivedGossip {
     pub(super) fn new_for_tests(announcements: Vec<(EndpointAddr, PeerAnnouncement)>) -> Self {
         Self {
             announcements,
+            snapshot: None,
             plugin_keys: Announced::default(),
             named: NamedRecords::default(),
             _turn: None,

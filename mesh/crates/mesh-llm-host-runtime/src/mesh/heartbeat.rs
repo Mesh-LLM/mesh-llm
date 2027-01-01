@@ -326,7 +326,7 @@ impl Node {
 
         match displaced {
             Ok(displaced) => {
-                state.connections.insert(peer_id, new_conn.clone());
+                state.track_connection(peer_id, new_conn.clone());
                 state
                     .redial_backoff
                     .connected(peer_id, std::time::Instant::now());
@@ -622,7 +622,7 @@ impl Node {
         {
             let mut state = self.state.lock().await;
             state.forget_dead_peers_if_offline();
-            state.connections.insert(peer_id, new_conn.clone());
+            state.track_connection(peer_id, new_conn.clone());
             state
                 .redial_backoff
                 .connected(peer_id, std::time::Instant::now());

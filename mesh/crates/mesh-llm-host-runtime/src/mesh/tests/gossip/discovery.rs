@@ -111,12 +111,7 @@ async fn join_returns_while_discovered_peer_is_still_handshaking() {
     };
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         secondary
-            .handle_gossip_stream(
-                joiner.id(),
-                crate::protocol::connection_protocol(&conn),
-                send,
-                recv,
-            )
+            .handle_gossip_stream(&conn, send, recv)
             .await
             .unwrap();
         joiner.await_pending_connection(waiter).await.unwrap();

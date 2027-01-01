@@ -108,6 +108,8 @@ pub struct Node {
     pub(crate) inbound_connection_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(test)]
     pub(crate) test_admission_deadline: Option<std::time::Duration>,
+    /// Order local snapshot capture through signing, before any network I/O.
+    pub(super) gossip_snapshot: Arc<Mutex<()>>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -864,6 +866,7 @@ impl Node {
             inbound_connection_slots: Arc::new(tokio::sync::Semaphore::new(
                 super::pre_admission::MAX_INBOUND_CONNECTIONS,
             )),
+            gossip_snapshot: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),

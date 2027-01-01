@@ -12,7 +12,7 @@ impl Node {
 
     pub(crate) async fn dispatch_mesh_stream(
         &self,
-        remote: EndpointId,
+        conn: &Connection,
         protocol: ControlProtocol,
         stream_type: u8,
         send: iroh::endpoint::SendStream,
@@ -23,7 +23,7 @@ impl Node {
             return self.forward_tunnel_stream(send, recv).await;
         }
 
-        self.spawn_non_tunnel_mesh_stream(remote, protocol, stream_type, send, recv, slot);
+        self.spawn_non_tunnel_mesh_stream(conn, protocol, stream_type, send, recv, slot);
         true
     }
 
@@ -122,14 +122,7 @@ impl Node {
                 }
             };
             if !self
-                .dispatch_mesh_stream(
-                    accepted.remote,
-                    protocol,
-                    accepted.stream_type,
-                    send,
-                    recv,
-                    slot,
-                )
+                .dispatch_mesh_stream(&conn, protocol, accepted.stream_type, send, recv, slot)
                 .await
             {
                 break;

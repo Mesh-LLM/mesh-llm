@@ -208,7 +208,7 @@ impl Node {
                 conn.close(0u32.into(), b"direct-path-raced");
                 return;
             }
-            state.connections.insert(remote, conn.clone());
+            state.track_connection(remote, conn.clone());
             state
                 .redial_backoff
                 .connected(remote, std::time::Instant::now());
