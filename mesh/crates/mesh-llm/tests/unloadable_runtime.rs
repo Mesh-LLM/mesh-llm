@@ -32,7 +32,13 @@ fn run_with(args: &[&str], cpu_features: &[&str]) -> Finished {
     // Windows resolves the cache folder from USERPROFILE only if it exists.
     std::fs::create_dir_all(home.join("AppData").join("Local")).unwrap();
 
-    let mut command = Command::new(env!("CARGO_BIN_EXE_mesh-llm"));
+    // A runtime installed beside the executable by `just build` can win
+    // selection even with an explicit bundle directory. In that case
+    // `serve` would keep running instead of reporting the fixture error.
+    let built = Path::new(env!("CARGO_BIN_EXE_mesh-llm"));
+    let isolated = home.join(built.file_name().unwrap());
+    std::fs::copy(built, &isolated).unwrap();
+    let mut command = Command::new(isolated);
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
         if name.starts_with("MESH_LLM_") || name.starts_with("SKIPPY_NATIVE_RUNTIME_") {
@@ -53,6 +59,10 @@ fn run_with(args: &[&str], cpu_features: &[&str]) -> Finished {
         .env("HF_XET_CACHE", home.join("hf-xet-cache"))
         .env("MESH_LLM_DATA_DIR", home.join("data"))
         .env("MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR", &bundle)
+        .env(
+            "MESH_LLM_NATIVE_RUNTIME_CACHE_DIR",
+            home.join("runtime-cache"),
+        )
         .env("MESH_LLM_NO_RUNTIME_DOWNLOAD", "1")
         .env("MESH_LLM_SELF_UPDATE_REPO", "-/-")
         .env("DO_NOT_TRACK", "1")
