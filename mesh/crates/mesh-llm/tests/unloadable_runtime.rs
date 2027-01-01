@@ -45,7 +45,7 @@ fn run_with(args: &[&str], cpu_features: &[&str]) -> Finished {
             command.env_remove(key);
         }
     }
-    let output = command
+    command
         .arg("--config")
         .arg(&config)
         .args(args)
@@ -67,9 +67,20 @@ fn run_with(args: &[&str], cpu_features: &[&str]) -> Finished {
         .env("MESH_LLM_SELF_UPDATE_REPO", "-/-")
         .env("DO_NOT_TRACK", "1")
         .env("HTTPS_PROXY", "http://127.0.0.1:1")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+        .stdin(Stdio::null());
+    // A concurrent fork can briefly keep the new executable open for writing.
+    let mut retries = 0;
+    let output = loop {
+        match command.output() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy && retries < 100 =>
+            {
+                retries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            result => break result.expect("run isolated mesh-llm"),
+        }
+    };
     Finished {
         code: output.status.code(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -138,11 +149,17 @@ fn a_node_whose_cpu_cannot_run_the_runtime_asks_not_to_be_restarted() {
 
     // CPU features are detected on x86-64 only. Elsewhere the library is tried.
     if cfg!(target_arch = "x86_64") {
+        assert!(
+            updating.stderr.contains("compiled for MADE-UP"),
+            "{}",
+            updating.stderr
+        );
         for text in ["compiled for MADE-UP", "`mesh-llm update`"] {
             assert!(serve.stderr.contains(text), "{}", serve.stderr);
         }
         assert_eq!(serve.code, Some(78), "{}", serve.stderr);
     } else {
+        assert!(updating.stderr.contains(REASON), "{}", updating.stderr);
         assert!(serve.stderr.contains(REASON), "{}", serve.stderr);
         assert_eq!(serve.code, Some(1), "{}", serve.stderr);
     }
