@@ -79,11 +79,11 @@ fn artifact(release: &str) -> NativeRuntimeArtifact {
         release_version: Some(release.to_string()),
         skippy_abi: current_skippy_abi_version(),
         platform: NativeRuntimePlatform {
-            cpu_variants: Vec::new(),
             os: profile.os,
             arch: profile.arch,
             target: profile.target_triple,
             min_glibc,
+            cpu_variants: Vec::new(),
         },
         backend: NativeRuntimeBackend::cpu(),
         rank: 0,

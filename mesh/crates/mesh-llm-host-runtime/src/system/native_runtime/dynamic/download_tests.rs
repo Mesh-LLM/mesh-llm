@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex};
 
 fn linux_host_profile() -> HostRuntimeProfile {
     HostRuntimeProfile {
-        cpu_features: None,
         os: "linux".to_string(),
         arch: "x86_64".to_string(),
         target_triple: None,
@@ -13,6 +12,7 @@ fn linux_host_profile() -> HostRuntimeProfile {
         cuda: None,
         rocm: None,
         vulkan: None,
+        cpu_features: None,
     }
 }
 

@@ -156,16 +156,16 @@ mod synthetic {
     }
 
     #[tokio::test]
-    #[serial_test::serial(sim_runtime_env)]
+    #[serial_test::serial]
     async fn a_missing_companion_keeps_the_healthy_instance_serving() {
         // The test Hub also owns the process-wide cache and download policy.
-        #[serial_test::serial]
+        #[serial_test::serial(sim_runtime_env, runtime_event_engine_state)]
         async fn check_replacement() {
             use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config};
             use crate::runtime::capacity::{RuntimeCapacityPool, RuntimeCapacityRequest};
             let hub = Hub::start(None).await;
             let config = companion_config("mtp", "mtp-required-BF16.gguf");
-            with_serving_model("first", async |ctx, _, first| {
+            Box::pin(with_serving_model("first", async |ctx, _, first| {
                 // Fill the rest of the node. Asking for capacity before checking the
                 // companion would evict the instance that is answering requests.
                 let capacity = ctx.node.local_runtime_capacity_bytes();
@@ -207,7 +207,7 @@ mod synthetic {
                 );
                 assert!(hub.requests().is_empty(), "{error:#}");
                 assert_serving(ctx, "stable", &first.instance_id).await;
-            })
+            }))
             .await;
         }
         check_replacement().await;

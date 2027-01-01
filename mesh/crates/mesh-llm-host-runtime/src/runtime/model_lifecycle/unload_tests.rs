@@ -169,6 +169,7 @@ fn assert_cancelled_loads(
 }
 
 #[tokio::test]
+#[serial_test::serial(runtime_event_engine_state)]
 async fn clean_unload_answers_stacked_loads() {
     check_stacked_loads(
         UnloadTarget::Model(MODEL.into()),
@@ -179,6 +180,7 @@ async fn clean_unload_answers_stacked_loads() {
 }
 
 #[tokio::test]
+#[serial_test::serial(runtime_event_engine_state)]
 async fn forced_unload_answers_stacked_loads() {
     let options = UnloadOptions {
         force: true,
@@ -188,6 +190,7 @@ async fn forced_unload_answers_stacked_loads() {
 }
 
 #[tokio::test]
+#[serial_test::serial(runtime_event_engine_state)]
 async fn drain_timeout_answers_stacked_loads() {
     let options = UnloadOptions {
         drain_timeout: Duration::ZERO,

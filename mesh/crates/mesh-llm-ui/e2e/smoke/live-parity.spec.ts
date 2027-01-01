@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '../fixtures/base'
 import { DATA_MODE_STORAGE_KEY } from '@e2e/support/data-mode'
 
 const API_ORIGIN = 'http://127.0.0.1:3131'
-const CLIP_FIXTURE_PATH = decodeURIComponent(new URL('../fixtures/clip.mp3', import.meta.url).pathname)
+const CLIP_FIXTURE_PATH = fileURLToPath(new URL('../fixtures/clip.mp3', import.meta.url))
 
 const LIVE_STATUS = {
   node_id: '26d1bcf099',

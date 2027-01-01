@@ -352,11 +352,11 @@ mod tests {
             release_version: Some(mesh_version.to_string()),
             skippy_abi: "0.1.25".to_string(),
             platform: NativeRuntimePlatform {
-                cpu_variants: Vec::new(),
                 os: "linux".to_string(),
                 arch: "x86_64".to_string(),
                 target: None,
                 min_glibc: None,
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,

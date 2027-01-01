@@ -552,7 +552,7 @@ GGUF-derived metadata (architecture, quantization type, tokenizer, RoPE paramete
 
 ### `--no-enumerate-host` Flag
 
-By default, nodes broadcast their GPU name, hostname, VRAM capacity, reserved bytes, and the itemized capacity block (`hardware.memory`) to all mesh peers. Pass `--no-enumerate-host` to suppress this hardware identification. `is_soc` and the `vram_bytes` budget are always sent. Benchmark-derived bandwidth and compute hints remain additive optional fields when available. `gpu_reserved_bytes` stays omitted on backends such as ROCm and Intel where the tooling does not report a true reserved/unavailable memory metric.
+By default, nodes broadcast their GPU name, hostname, VRAM capacity, reserved bytes, and the itemized capacity block (`hardware.memory`) to all mesh peers. Pass `--no-enumerate-host` to suppress this hardware identification. The ownership certificate that peers receive then has no hostname hint either, also after a renewal. `is_soc` and the `vram_bytes` budget are always sent. Benchmark-derived bandwidth and compute hints remain additive optional fields when available. `gpu_reserved_bytes` stays omitted on backends such as ROCm and Intel where the tooling does not report a true reserved/unavailable memory metric.
 
 ```
 --no-enumerate-host    # opt out: suppress GPU name and hostname from gossip

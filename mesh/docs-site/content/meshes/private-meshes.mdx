@@ -12,11 +12,20 @@ not it has a name. A name helps people find a mesh; it does not restrict access.
 Private membership requires enforced admission control. An unpublished mesh is
 not automatically private.
 
-This guide separates public discovery, restricted membership, and private
-request routing.
+To connect two machines without a public listing, start the first node.
 
-Traffic between those Mesh nodes is end-to-end
-encrypted by QUIC. If iroh uses a relay, the relay forwards encrypted packets
+```sh
+mesh-llm serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
+```
+
+Save its invite token in `invite.txt` on the second machine. To use the first
+machine's model from the second, run the following command there.
+
+```sh
+mesh-llm client --join-file invite.txt
+```
+
+QUIC encrypts traffic between Mesh nodes end to end. If iroh uses a relay, the relay forwards encrypted packets
 and cannot read prompts, responses, or split-model activations.
 
 To keep some requests on your own machines while they also serve a shared
@@ -29,9 +38,10 @@ A **private mesh** restricts membership through enforced
 are independent: publication reveals discovery information; admission controls
 who may participate.
 
-A mesh created without `--publish` is **unpublished**, not necessarily
-access-controlled. Named discovery (`--discover`) and public discovery (`--auto`)
-are ways to find a mesh; neither defines who is allowed to participate.
+In the default Nostr mode, `--publish` advertises a mesh. Both `--discover=name`
+and `--auto` search public listings. A node using public discovery can also
+take over publishing when the listing is missing. Omit all three flags for
+an unpublished setup.
 
 A **default join token** supplies endpoint identity and connection addresses,
 not bearer authorization. `--join` and `--join-file` can target published or
@@ -59,18 +69,24 @@ See the [token-based setup](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/
 
 ## Connect two computers on one local network
 
-With mDNS discovery, nothing is published to Nostr and no relay is used. Start the
-first computer and copy the invite token it prints into a file:
+With mDNS discovery, Mesh uses LAN addresses and skips Nostr and public
+relays. Start the first node in mDNS mode and copy the invite token it
+prints to `invite.txt` on the second machine.
 
 ```sh
-mesh-llm --mesh-discovery-mode mdns serve --model <model-ref>
+mesh-llm --mesh-discovery-mode mdns serve --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
-On each other computer, join with that file. Use `client` instead of `serve` for a
-computer that only sends requests:
+For a second machine that only sends requests, use a client.
 
 ```sh
-mesh-llm --mesh-discovery-mode mdns serve --model <model-ref> --join-file invite.txt
+mesh-llm --mesh-discovery-mode mdns client --join-file invite.txt
+```
+
+To serve another model on the second machine, use this command instead.
+
+```sh
+mesh-llm --mesh-discovery-mode mdns serve --join-file invite.txt --model unsloth/Qwen3-1.7B-GGUF:Q4_K_M
 ```
 
 Mesh 0.81.0 on Windows puts no local network address in the invite. With that
@@ -82,13 +98,14 @@ If the model is too large for one computer, see
 
 ## Connect through named public discovery
 
-The following commands publish discovery information to Nostr. Anyone who learns
-the name can find the mesh; admission policy determines whether they can join.
+Choose a distinct name in place of `my-mesh`. The first command publishes
+discovery information to Nostr. Anyone can browse the listing. Admission
+policy determines who can join.
 
 ### Start the first serving node
 
 ```sh
-mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
+mesh-llm serve --publish --mesh-name my-mesh --model unsloth/Qwen3-0.6B-GGUF:Q4_K_M
 ```
 
 ### Add another serving machine
@@ -96,7 +113,7 @@ mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
 Install Mesh on the second machine, then use the same mesh name:
 
 ```sh
-mesh-llm serve --discover=my-mesh --model <model-ref>
+mesh-llm serve --discover=my-mesh --model unsloth/Qwen3-1.7B-GGUF:Q4_K_M
 ```
 
 ### Join as an API-only client
@@ -121,7 +138,9 @@ Or check status:
 curl -s http://localhost:3131/api/status | jq .
 ```
 
-Named meshes are useful for lab machines, office workstations, or a home cluster where you want your own machines to find each other by name.
+If the expected peers are missing, check the name and the mesh ID on both
+nodes. A configured invite token takes precedence over discovery. See
+[invite token sources](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md#join-without-putting-the-token-in-argv).
 
 ## Serve one model to independent meshes
 

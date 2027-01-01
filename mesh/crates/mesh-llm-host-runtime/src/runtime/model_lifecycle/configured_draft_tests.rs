@@ -8,6 +8,7 @@ const COMPANION: &str = "mtp-applied-BF16.gguf";
 /// The node started with another draft in its config.
 #[tokio::test]
 #[serial]
+#[serial(runtime_event_engine_state)]
 async fn an_on_demand_load_downloads_the_draft_of_its_own_config_before_it_advertises_the_model() {
     let hub = Hub::start(None).await;
     hub.stall(true);
@@ -30,6 +31,7 @@ async fn an_on_demand_load_downloads_the_draft_of_its_own_config_before_it_adver
 
 #[tokio::test]
 #[serial]
+#[serial(runtime_event_engine_state)]
 async fn an_on_demand_load_that_has_no_room_downloads_no_draft() {
     let hub = Hub::start(None).await;
 
@@ -44,6 +46,7 @@ async fn an_on_demand_load_that_has_no_room_downloads_no_draft() {
 /// visible when it wakes, regardless of which task the executor runs first.
 #[tokio::test]
 #[serial]
+#[serial(runtime_event_engine_state)]
 async fn a_stopped_load_does_not_advertise_the_model_when_its_companion_arrives() {
     let hub = Hub::start(None).await;
     let node = node(u64::MAX).await;
@@ -97,6 +100,7 @@ async fn a_stopped_load_does_not_advertise_the_model_when_its_companion_arrives(
 /// Keep the cache lock held until the load has released its capacity.
 #[tokio::test]
 #[serial]
+#[serial(runtime_event_engine_state)]
 async fn fail_fast_cancels_a_companion_wait_before_the_control_loop_reads_shutdown() {
     use crate::runtime::shutdown_signal::{node_stopping, waited_for_by_node};
     use futures_util::FutureExt;
@@ -192,6 +196,7 @@ async fn load_with_ledger(
 
 #[tokio::test]
 #[serial]
+#[serial(runtime_event_engine_state)]
 async fn a_local_only_load_with_a_missing_companion_never_contacts_the_hub() {
     let hub = Hub::start(None).await;
     let node = node(u64::MAX).await;

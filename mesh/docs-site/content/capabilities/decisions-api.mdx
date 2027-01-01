@@ -20,19 +20,20 @@ For a local first run, start the smaller Laya model:
 mesh-llm serve --model meshllm/laya-multilingual-F16-GGUF
 ```
 
-In another terminal, wait until it appears in `GET /v1/models`, then copy the
-exact ID advertised with `system_one`:
+In another terminal, query the [Mesh catalog](/docs/capabilities/model-discovery/)
+on the node that will receive the request. Copy an ID with an available
+provider that supports `system_one`.
 
 ```sh
-curl -s http://127.0.0.1:9337/v1/models \
+curl -fsS 'http://127.0.0.1:9337/mesh/v1/models?available=true' \
   | jq -r '.data[]
-      | select(.id != "mesh" and .id != "auto")
-      | select((.capabilities // []) | index("system_one"))
+      | select(any(.providers[]; .available and (.operations | index("system_one"))))
       | .id'
 ```
 
-Use the `/v1/models` response from the same node to which you will send the
-decision. A model name without the `system_one` capability is insufficient.
+The OpenAI-compatible `/v1/models` list omits provider operations and
+decision-only models. If the catalog returns a `next_cursor`, check subsequent
+pages with the same filters.
 For backend setup and resource requirements, see the [System One API](/docs/capabilities/system-one-api/).
 
 ## Ask three questions
@@ -123,7 +124,7 @@ curl -sS http://127.0.0.1:9337/v1/decisions \
 
 | Field | Requirement |
 | --- | --- |
-| `model` | Exact ID or alias advertised with `system_one` by this node's `/v1/models`. Automatic model selection is unsupported. |
+| `model` | Exact ID or alias advertised with `system_one` by this node's `/mesh/v1/models`. Automatic model selection is unsupported. |
 | `input` | Text string, or an array of `user` messages with string content or `input_text` parts. Images return an unsupported error until the local backend can evaluate them. |
 | `questions` | Nonempty array. Each question has a `type` of `predicate`, `choice`, or `score`. `name` is optional and echoed as `null` when omitted. |
 | `instructions` | Required text for each question. |

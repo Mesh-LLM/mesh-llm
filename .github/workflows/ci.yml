@@ -157,6 +157,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
+      - name: Check that the Windows chat script speaks UTF-8
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-start-chat-test.ps1
       - name: Check the installer's notification-area icon steps
         if: runner.os == 'Windows'
         shell: powershell
@@ -169,6 +173,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/build-skippy-windows-test.ps1
+      - name: Check what the Windows split diagnostics keep
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-split-diagnostics-test.ps1
       - run: just test-rust --locked --no-fail-fast
       - name: Test SDK task routing without local ONNX
         if: runner.os == 'Linux'
@@ -295,7 +303,7 @@ jobs:
 
       - name: Restore the test model
         id: model
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: smoke-model.gguf
           key: smoke-model-${{ env.MODEL_SHA256 }}
@@ -333,7 +341,7 @@ jobs:
         run: python3 scripts/ci-host-loss-smoke.py target/debug/mesh-llm smoke-model.gguf --device CPU
 
       - name: Restore the split layer package
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: split-hf
           key: split-package-${{ env.SPLIT_MODEL }}
@@ -407,7 +415,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: model
         with:
           path: smoke-model.gguf

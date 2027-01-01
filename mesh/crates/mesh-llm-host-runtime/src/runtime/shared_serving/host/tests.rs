@@ -10,6 +10,7 @@ use skippy_inference_api::{
 };
 
 mod ingress;
+mod load_options;
 mod native;
 mod reconnect;
 mod release_attestation;

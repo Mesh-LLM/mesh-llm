@@ -1,35 +1,106 @@
 // Trial configuration generation.
 
-use super::{TuneBenchmarkCandidate, TuneBenchmarkSpeculativeCandidate};
+use super::{TuneBenchmarkCandidate, TuneBenchmarkSpeculativeCandidate, benchmark_model_entry};
 use crate::gpus::tune_apply::PreparedTunePlan;
+use crate::gpus::tune_hardware::device_request::effective_tune_hardware;
+use anyhow::Context as _;
+use mesh_llm_config::{
+    GpuAssignment, GpuConfig, HardwareConfig, MeshConfig, ModelConfigDefaults, ModelConfigEntry,
+};
+
+/// The settings of the user's config that decide how the target runs.
+#[derive(serde::Serialize)]
+struct TrialBaseConfig {
+    version: u32,
+    gpu: GpuConfig,
+    defaults: Option<ModelConfigDefaults>,
+    models: Vec<ModelConfigEntry>,
+}
 
 pub(crate) fn trial_config(
-    config: &mesh_llm_config::MeshConfig,
+    config: &MeshConfig,
     prepared: &PreparedTunePlan,
     candidate: &TuneBenchmarkCandidate,
 ) -> anyhow::Result<String> {
-    let mut doc = toml_edit::DocumentMut::new();
-    doc["version"] = toml_edit::value(1);
+    let base = toml::to_string(&trial_base_config(config, prepared))
+        .context("failed to render the benchmark trial config")?;
+    let mut doc = base
+        .parse::<toml_edit::DocumentMut>()
+        .context("failed to edit the benchmark trial config")?;
     apply_trial_runtime_config(&mut doc, config)?;
+    // The candidate picks its own speculation; an inherited draft model would
+    // change it, or stop a trial without speculation from starting.
+    if let Some(speculative) = doc
+        .get_mut("defaults")
+        .and_then(|defaults| defaults.get_mut("speculative"))
+        .and_then(toml_edit::Item::as_table_mut)
+    {
+        clear_candidate_speculative_keys(speculative);
+    }
 
-    let mut table = toml_edit::Table::new();
-    table["model"] = toml_edit::value(crate::gpus::tune_apply::appended_model_ref(
-        &prepared.target,
-    ));
-    crate::gpus::tune_apply::apply_config_edits(&mut table, &prepared.plan.config_edits())?;
-    apply_resolved_model_path(&mut table, prepared)?;
-    apply_candidate_overrides(&mut table, candidate)?;
-    apply_base_parallel_override(&mut table, config, prepared)?;
-
-    let mut models = toml_edit::ArrayOfTables::new();
-    models.push(table);
-    doc["models"] = toml_edit::Item::ArrayOfTables(models);
+    let table = doc["models"]
+        .as_array_of_tables_mut()
+        .and_then(|models| models.get_mut(0))
+        .context("the benchmark trial config has no model row")?;
+    crate::gpus::tune_apply::apply_config_edits(table, &prepared.plan.config_edits())?;
+    apply_resolved_model_path(table, prepared)?;
+    apply_candidate_overrides(table, candidate)?;
     Ok(doc.to_string())
+}
+
+/// Start from what the user already set for this model (#2193).
+///
+/// A trial child reads the trial config as its *entire* config, so a setting
+/// left out here is measured with a default the user does not have. Left out on
+/// purpose: `topology`, `skippy` and the stage layers describe a split and stop
+/// a model served alone from starting, `advanced.server` can rename the model
+/// the trial asks for, and an on-demand `lifecycle` never loads it.
+fn trial_base_config(config: &MeshConfig, prepared: &PreparedTunePlan) -> TrialBaseConfig {
+    let mut gpu = config.gpu.clone();
+    // A model the config does not know yet has no pinned device to require.
+    if effective_tune_hardware(config, &prepared.target)
+        .device_request
+        .is_none()
+    {
+        gpu.assignment = GpuAssignment::Auto;
+    }
+    let configured = benchmark_model_entry(config, prepared)
+        .cloned()
+        .unwrap_or_default();
+    TrialBaseConfig {
+        version: 1,
+        gpu,
+        defaults: config.defaults.clone().map(|defaults| ModelConfigDefaults {
+            hardware: defaults.hardware.map(without_stage_layers),
+            topology: None,
+            skippy: None,
+            advanced: None,
+            ..defaults
+        }),
+        models: vec![ModelConfigEntry {
+            model: crate::gpus::tune_apply::appended_model_ref(&prepared.target),
+            model_fit: configured.model_fit,
+            hardware: configured.hardware.map(without_stage_layers),
+            throughput: configured.throughput,
+            speculative: configured.speculative,
+            request_defaults: configured.request_defaults,
+            multimodal: configured.multimodal,
+            ..ModelConfigEntry::default()
+        }],
+    }
+}
+
+fn without_stage_layers(hardware: HardwareConfig) -> HardwareConfig {
+    HardwareConfig {
+        stage_layer_start: None,
+        stage_layer_end: None,
+        ..hardware
+    }
 }
 
 pub(crate) fn apply_trial_runtime_config(
     doc: &mut toml_edit::DocumentMut,
-    config: &mesh_llm_config::MeshConfig,
+    config: &MeshConfig,
 ) -> anyhow::Result<()> {
     let runtime = ensure_trial_subtable(doc.as_table_mut(), "runtime")?;
 
@@ -94,15 +165,68 @@ pub(crate) fn apply_candidate_overrides(
     Ok(())
 }
 
+/// The speculative settings that only make sense together with a strategy.
+/// A candidate replaces all of them, so none is left over from another one.
+pub(crate) const CANDIDATE_SPECULATIVE_KEYS: &[&str] = &[
+    "strategy",
+    "mode",
+    "draft_model",
+    "draft_model_path",
+    "draft_hf_repo",
+    "draft_hf_file",
+    "draft_selection_policy",
+    "pairing_fault",
+    "draft_max_tokens",
+    "draft_min_tokens",
+    "draft_acceptance_threshold",
+    "draft_split_probability",
+    "ngram_min",
+    "ngram_max",
+    "ngram_proposer",
+    "ngram_fallback",
+    "extension_max_tokens",
+];
+
+fn clear_candidate_speculative_keys(speculative: &mut dyn toml_edit::TableLike) {
+    for key in CANDIDATE_SPECULATIVE_KEYS {
+        speculative.remove(key);
+    }
+}
+
+/// `draft_model` only takes a model reference such as `Org/Name:Q4_K_M`. A
+/// Windows path has a colon too, after the drive letter.
+fn draft_model_key(draft_model: &str) -> &'static str {
+    if mesh_llm_config::looks_like_model_identifier(draft_model) {
+        "draft_model"
+    } else {
+        "draft_model_path"
+    }
+}
+
 pub(crate) fn apply_speculative_overrides(
     table: &mut toml_edit::Table,
     speculative: &TuneBenchmarkSpeculativeCandidate,
 ) -> anyhow::Result<()> {
-    let spec_table = ensure_trial_subtable(table, "speculative")?;
+    let spec_table = crate::gpus::tune_apply::ensure_subtable(table, "speculative")?;
+    if let Some(settings) = spec_table.as_table_like_mut() {
+        clear_candidate_speculative_keys(settings);
+    }
+    write_speculative_candidate(spec_table, speculative);
+    Ok(())
+}
+
+/// Write a candidate into a `speculative` table, inline or not.
+pub(crate) fn write_speculative_candidate(
+    spec_table: &mut toml_edit::Item,
+    speculative: &TuneBenchmarkSpeculativeCandidate,
+) {
     match speculative {
         TuneBenchmarkSpeculativeCandidate::Disabled => {
             spec_table["strategy"] = toml_edit::value("disabled");
             spec_table["mode"] = toml_edit::value("disabled");
+            // `auto` would pick up any draft model stored next to this one,
+            // which `serve` rejects when speculation is disabled.
+            spec_table["draft_selection_policy"] = toml_edit::value("manual");
         }
         TuneBenchmarkSpeculativeCandidate::Mtp {
             draft_model,
@@ -114,12 +238,7 @@ pub(crate) fn apply_speculative_overrides(
             spec_table["strategy"] = toml_edit::value("mtp");
             spec_table["mode"] = toml_edit::value("auto");
             if let Some(draft_model) = draft_model {
-                let key = if draft_model.contains(':') {
-                    "draft_model"
-                } else {
-                    "draft_model_path"
-                };
-                spec_table[key] = toml_edit::value(draft_model.as_str());
+                spec_table[draft_model_key(draft_model)] = toml_edit::value(draft_model.as_str());
                 spec_table["draft_selection_policy"] = toml_edit::value("manual");
                 spec_table["pairing_fault"] = toml_edit::value("fail_closed");
             }
@@ -141,12 +260,7 @@ pub(crate) fn apply_speculative_overrides(
         } => {
             spec_table["strategy"] = toml_edit::value("disabled");
             spec_table["mode"] = toml_edit::value("draft");
-            let key = if draft_model.contains(':') {
-                "draft_model"
-            } else {
-                "draft_model_path"
-            };
-            spec_table[key] = toml_edit::value(draft_model.as_str());
+            spec_table[draft_model_key(draft_model)] = toml_edit::value(draft_model.as_str());
             spec_table["draft_selection_policy"] = toml_edit::value("manual");
             spec_table["pairing_fault"] = toml_edit::value("fail_closed");
             spec_table["draft_max_tokens"] = toml_edit::value(i64::from(*draft_max_tokens));
@@ -168,37 +282,10 @@ pub(crate) fn apply_speculative_overrides(
             spec_table["mode"] = toml_edit::value("auto");
             spec_table["ngram_min"] = toml_edit::value(i64::from(*ngram_min));
             spec_table["ngram_max"] = toml_edit::value(i64::from(*ngram_max));
+            // Without it, the written row would take the proposer of the defaults.
+            spec_table["ngram_proposer"] = toml_edit::value("cache");
         }
     }
-    Ok(())
-}
-
-/// Carry the base config's effective serving-lane parallel into the standalone
-/// trial config (#2193).
-///
-/// A trial child reads the trial config as its *entire* config, so a parallel
-/// the base config pins must be written into the trial model table or the
-/// child falls through to the auto-planned lane default. The resolution
-/// mirrors the child's own startup precedence: the target model's per-model
-/// setting (throughput table or the flat legacy alias) before the global
-/// `defaults.throughput` / `[gpu]` settings. `None` keeps the auto-planned
-/// lane behavior.
-pub(crate) fn apply_base_parallel_override(
-    table: &mut toml_edit::Table,
-    config: &mesh_llm_config::MeshConfig,
-    prepared: &PreparedTunePlan,
-) -> anyhow::Result<()> {
-    if let Some(parallel) = base_config_parallel(config, prepared) {
-        let parallel = i64::try_from(parallel).map_err(|_| {
-            anyhow::anyhow!(
-                "base config parallel {} exceeds the TOML integer range",
-                parallel
-            )
-        })?;
-        let throughput = ensure_trial_subtable(table, "throughput")?;
-        throughput["parallel"] = toml_edit::value(parallel);
-    }
-    Ok(())
 }
 
 /// The effective parallel of the tune target in the base config, resolved the

@@ -375,6 +375,8 @@ fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
         "[defaults.hardware]\ncpu_moe = true",
         "[defaults.hardware]\nn_cpu_moe = 2",
         "[defaults.throughput]\nparallel = 2",
+        "[models.speculative]\nmode = \"disabled\"",
+        "[defaults.speculative]\nmode = \"disabled\"",
     ] {
         let edited = format!("{rows}{edit}\n");
         parse_config_toml(&edited).expect("valid concurrent edit");

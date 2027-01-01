@@ -232,11 +232,11 @@ fn candidate_with_backend(
         release_version: Some(skippy_native_runtime::runtime_release_version().to_string()),
         skippy_abi: crate::system::native_runtime_install::current_skippy_abi_version(),
         platform: NativeRuntimePlatform {
-            cpu_variants: Vec::new(),
             os: std::env::consts::OS.to_string(),
             arch: std::env::consts::ARCH.to_string(),
             target: None,
             min_glibc: None,
+            cpu_variants: Vec::new(),
         },
         backend,
         rank: 0,

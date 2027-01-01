@@ -157,11 +157,11 @@ mod tests {
             release_version: Some("0.76.1".to_string()),
             skippy_abi: "0.1.71".to_string(),
             platform: NativeRuntimePlatform {
-                cpu_variants: Vec::new(),
                 os: "linux".to_string(),
                 arch: "aarch64".to_string(),
                 target: None,
                 min_glibc: Some("2.17".to_string()),
+                cpu_variants: Vec::new(),
             },
             backend,
             rank: 0,
@@ -216,7 +216,6 @@ mod tests {
     /// A Jetson on JetPack 6: its driver supports CUDA 12.
     fn cuda12_host() -> HostRuntimeProfile {
         HostRuntimeProfile {
-            cpu_features: None,
             os: "linux".to_string(),
             arch: "aarch64".to_string(),
             target_triple: None,
@@ -232,6 +231,7 @@ mod tests {
             }),
             rocm: None,
             vulkan: None,
+            cpu_features: None,
         }
     }
 

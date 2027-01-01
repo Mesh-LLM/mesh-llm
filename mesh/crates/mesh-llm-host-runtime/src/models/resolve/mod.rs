@@ -436,6 +436,7 @@ async fn resolve_model_spec_inner(
 }
 
 mod downloaded_path;
+mod mtp_companions;
 pub(crate) mod source_chain;
 pub use source_chain::read_repo_range_via_plugin;
 #[cfg(test)]
@@ -446,6 +447,7 @@ mod source_chain_review_tests;
 pub(crate) mod source_chain_tests;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
+use mtp_companions::is_companion_of_a_sibling;
 
 fn record_resolved_model_usage(path: &Path, model_ref: Option<&str>) {
     if let Err(err) = track_model_usage(path, None, model_ref, Some("resolve")) {
@@ -861,11 +863,6 @@ fn is_whisper_model_file_name(file: &str) -> bool {
 pub(super) fn is_known_gguf_sidecar(file: &str) -> bool {
     let basename = file.rsplit('/').next().unwrap_or(file);
     basename.to_ascii_lowercase().starts_with("mmproj")
-}
-
-fn is_companion_of_a_sibling(file: &str, siblings: &[(String, Option<u64>)]) -> bool {
-    let names = siblings.iter().map(|(name, _)| name.as_str());
-    skippy_model_ref::is_listed_mtp_companion(file, names)
 }
 
 fn split_gguf_shard_info(file: &str) -> Option<(&str, &str, &str)> {

@@ -794,7 +794,6 @@ mod tests {
             ..Default::default()
         }];
         let mut profile = HostRuntimeProfile {
-            cpu_features: None,
             os: "windows".to_owned(),
             arch: "x86_64".to_owned(),
             target_triple: None,
@@ -819,6 +818,7 @@ mod tests {
             cuda: None,
             rocm: None,
             vulkan: None,
+            cpu_features: None,
         };
         let hardware = serving_hardware(&survey, &profile.available_flavors);
         let properties = skippy_host_profile(&profile, &survey, &hardware);

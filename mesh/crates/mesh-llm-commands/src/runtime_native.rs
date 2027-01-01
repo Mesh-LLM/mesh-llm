@@ -575,11 +575,11 @@ mod tests {
             release_version: mesh_version.map(ToString::to_string),
             skippy_abi: skippy_abi.to_string(),
             platform: NativeRuntimePlatform {
-                cpu_variants: Vec::new(),
                 os: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,
                 min_glibc: None,
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,
@@ -595,11 +595,11 @@ mod tests {
     #[test]
     fn doctor_names_the_rejected_cuda_runtime_beside_the_cpu_fallback() {
         let profile = skippy_native_runtime::HostRuntimeProfile {
-            cpu_features: None,
             os: "linux".to_string(),
             arch: "aarch64".to_string(),
             target_triple: None,
             glibc_version: Some("2.39".to_string()),
+            cpu_features: None,
             available_flavors: std::collections::BTreeSet::from([
                 skippy_native_runtime::NativeRuntimeBackendKind::Cpu,
                 skippy_native_runtime::NativeRuntimeBackendKind::Cuda,
@@ -672,11 +672,11 @@ mod tests {
                 release_version: Some(current_runtime_release().to_string()),
                 skippy_abi: "0.1.25".to_string(),
                 platform: NativeRuntimePlatform {
-                    cpu_variants: Vec::new(),
                     os: std::env::consts::OS.to_string(),
                     arch: std::env::consts::ARCH.to_string(),
                     target: None,
                     min_glibc: None,
+                    cpu_variants: Vec::new(),
                 },
                 backend: NativeRuntimeBackend::cpu(),
                 rank: 0,
@@ -702,11 +702,11 @@ mod tests {
             release_version: Some(mesh_version.to_string()),
             skippy_abi: skippy_abi.to_string(),
             platform: NativeRuntimePlatform {
-                cpu_variants: Vec::new(),
                 os: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,
                 min_glibc: None,
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,

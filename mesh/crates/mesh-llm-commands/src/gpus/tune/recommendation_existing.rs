@@ -29,6 +29,7 @@ pub(crate) fn preserve_reason(source: ExistingValueSource, field: TuneField) -> 
         }
         (ExistingValueSource::ModelNested, TuneField::Mmap) => "models[].hardware.mmap",
         (ExistingValueSource::ModelNested, TuneField::Mlock) => "models[].hardware.mlock",
+        (ExistingValueSource::ModelNested, TuneField::Speculative) => "models[].speculative",
         (ExistingValueSource::ModelLegacy, TuneField::CacheTypeK) => "models[].cache_type_k",
         (ExistingValueSource::ModelLegacy, TuneField::CacheTypeV) => "models[].cache_type_v",
         (ExistingValueSource::ModelLegacy, TuneField::FlashAttention) => "models[].flash_attention",
@@ -49,6 +50,7 @@ pub(crate) fn preserve_reason(source: ExistingValueSource, field: TuneField) -> 
         }
         (ExistingValueSource::Defaults, TuneField::Mmap) => "defaults.hardware.mmap",
         (ExistingValueSource::Defaults, TuneField::Mlock) => "defaults.hardware.mlock",
+        (ExistingValueSource::Defaults, TuneField::Speculative) => "defaults.speculative",
         (_, _) => "existing tune setting",
     };
     format!("existing {rendered} remains authoritative")
