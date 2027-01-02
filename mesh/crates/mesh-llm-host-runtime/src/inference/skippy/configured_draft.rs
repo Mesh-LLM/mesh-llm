@@ -19,7 +19,7 @@ use crate::models::{
     resolve::download_direct_ref_with_progress,
     track_model_usage,
 };
-use crate::runtime::{local_decision::is_decision_model, local_onnx};
+use crate::runtime::{local_decision::is_decision_model, local_onnx, local_synthetic};
 
 /// A local-only replacement cannot fetch a missing draft. Detect that before
 /// capacity admission can evict the serving model. Optional drafts may be skipped.
@@ -127,6 +127,9 @@ fn warn(message: String) {
 /// Whether the model runs on Skippy's LLM engine, the only one that uses a draft.
 /// The load chooses its engine by the same checks.
 fn takes_draft(model_path: &Path) -> bool {
+    if local_synthetic::is_synthetic_path(model_path) {
+        return false;
+    }
     // An error fails the load.
     let is_onnx = !matches!(local_onnx::bundle_bytes(model_path), Ok(None));
     // A layer package is a directory.
@@ -546,6 +549,23 @@ mod tests {
 
         fetch(&config, None, &target).await;
         assert_eq!(hub.requests(), [""; 0], "a cached companion needs no Hub");
+    }
+
+    #[cfg(feature = "synthetic-runtime")]
+    #[tokio::test]
+    #[serial]
+    async fn a_synthetic_model_neither_requires_nor_downloads_a_default_draft() {
+        let hub = Hub::start(None).await;
+        let config = toml::from_str(
+            "[defaults.speculative]\nstrategy = \"mtp\"\ndraft_model = \"owner/companion-GGUF:Q8_0\"",
+        )
+        .unwrap();
+        let model = Path::new("sim://small-1b");
+        check_local_draft(&config, None, model).unwrap();
+        fetch(&config, None, model).await;
+
+        assert_eq!(hub.requests(), [""; 0]);
+        assert_eq!(hub.messages(), "[]");
     }
 
     /// The defaults of a config also hold for models that no draft can speed up.

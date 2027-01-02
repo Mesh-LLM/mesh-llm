@@ -637,7 +637,9 @@ pub(super) async fn startup_remove_runtime_instance_artifacts(
     remove_dashboard_process(ctx.dashboard_processes, ctx.instance_id).await;
     if let Some(cs) = ctx.console_state {
         cs.remove_local_process(ctx.instance_id).await;
-        cs.update(false, false).await;
+        if ctx.runtime_instance_registry.lock().await.is_empty() {
+            cs.update(false, false).await;
+        }
     }
 }
 

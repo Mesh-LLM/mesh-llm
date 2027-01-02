@@ -176,7 +176,7 @@ pub(in crate::runtime) fn startup_fallback_survey_spec<'a>(
     }
 }
 
-pub(in crate::runtime) async fn startup_handle_fallback_failure(
+fn startup_handle_fallback_failure(
     ctx: &StartupLoopContext<'_>,
     event: &local::SplitCoordinatorLocalFallbackEvent,
     model_name: &str,
@@ -191,7 +191,7 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
     );
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
-            "Split runtime topology '{}' lost required stage peer(s); local fallback failed, withdrawing model '{}' and waiting for peers to relaunch",
+            "Split runtime topology '{}' lost required stage peers and local fallback failed for model '{}'. Waiting for peers to relaunch",
             event.topology_id, model_name
         ),
         context: Some(format!(
@@ -199,8 +199,6 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
             event.reason, event.generation, unavailable_stage_nodes
         )),
     });
-    // The split's handle is gone, so the shared teardown skips these.
-    startup_remove_runtime_instance_artifacts(ctx, model_name).await;
     StartupLoopControl::RelaunchSplit
 }
 
@@ -262,7 +260,9 @@ pub(super) async fn startup_load_unsplit(
     let unavailable_stage_nodes =
         startup_split_unavailable_stage_nodes(&event.unavailable_stage_nodes);
     let old_loaded_name = state.loaded_name.clone();
-    // The split ignored the companion, so its start downloaded none.
+    // Withdraw the stopped split before waiting for the companion. A successful
+    // local load registers its own instance.
+    startup_remove_runtime_instance_artifacts(ctx, &old_loaded_name).await;
     if skippy::fetch_configured_draft(
         ctx.config,
         ctx.config_model_id,
@@ -273,7 +273,6 @@ pub(super) async fn startup_load_unsplit(
     .is_err()
     {
         let _ = event.ack.send(SplitCoordinatorAck::Accepted);
-        startup_remove_runtime_instance_artifacts(ctx, &old_loaded_name).await;
         return StartupLoopControl::Break;
     }
     let launch_started = Instant::now();
@@ -301,8 +300,7 @@ pub(super) async fn startup_load_unsplit(
                 launch_started,
                 &err,
                 &unavailable_stage_nodes,
-            )
-            .await;
+            );
             let _ = event.ack.send(SplitCoordinatorAck::Failed);
             return result;
         }
@@ -359,8 +357,7 @@ pub(super) async fn startup_load_unsplit(
                 launch_started,
                 &err,
                 &unavailable_stage_nodes,
-            )
-            .await;
+            );
             let _ = event.ack.send(SplitCoordinatorAck::Failed);
             return result;
         }

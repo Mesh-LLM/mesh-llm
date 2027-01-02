@@ -254,6 +254,17 @@ async fn register_split(ctx: &startup_loop::StartupLoopContext<'_>) {
             .contains_key(MODEL)
     );
     assert_eq!(ctx.dashboard_processes.lock().await.len(), 1);
+    assert_eq!(ctx.node.hosted_models().await, [MODEL]);
+    assert_eq!(ctx.node.serving_models().await, [MODEL]);
+    assert_eq!(ctx.node.native_models().await.unwrap().len(), 1);
+}
+
+async fn assert_split_withdrawn(ctx: &startup_loop::StartupLoopContext<'_>) {
+    assert!(ctx.node.hosted_models().await.is_empty());
+    assert!(ctx.node.serving_models().await.is_empty());
+    assert!(ctx.node.native_models().await.unwrap().is_empty());
+    assert!(ctx.runtime_instance_registry.lock().await.is_empty());
+    assert!(ctx.dashboard_processes.lock().await.is_empty());
 }
 
 fn assert_fallback_outcome(
@@ -359,6 +370,8 @@ async fn unsplit_fallback(hub: &Hub, stop_during_download: Option<StopSignal>) {
     let stop = async {
         if let Some(signal) = &stop_during_download {
             hub.half_arrived(COMPANION).await;
+            // Observe the model while the download is stalled, before cancellation.
+            assert_split_withdrawn(&ctx).await;
             match signal {
                 StopSignal::Model => stop_tx.send(true).unwrap(),
                 StopSignal::Node => shutdown.send(true).unwrap(),
@@ -378,9 +391,7 @@ async fn unsplit_fallback(hub: &Hub, stop_during_download: Option<StopSignal>) {
     assert!(state.handle.is_none(), "loaded without capacity");
     startup_loop::startup_shutdown_local_model_loop(&ctx, &mut state, &mut None).await;
     assert_eq!(node.role().await, mesh::NodeRole::Worker);
-    assert!(ctx.runtime_instance_registry.lock().await.is_empty());
-    assert!(ctx.dashboard_processes.lock().await.is_empty());
-    assert!(node.serving_models().await.is_empty());
+    assert_split_withdrawn(&ctx).await;
 }
 
 /// Every node of a split starts here, and none loads a companion. The missing
