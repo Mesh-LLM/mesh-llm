@@ -25,8 +25,14 @@ fn delete_in(
 ) -> Result<()> {
     // Read first: nothing says where the package was once it is deleted.
     let package = store.load_optional(name).ok().flatten();
-    store.delete(name)?;
-    writeln!(err, "🗑️  Deleted {name}")?;
+    if store.delete(name)? {
+        writeln!(err, "🗑️  Deleted {name}")?;
+    } else {
+        writeln!(
+            err,
+            "⚠️  {name} is not installed. `mesh-llm plugins list` shows the names."
+        )?;
+    }
     let package_dir = package
         .as_ref()
         .map(|package| package.install_path.as_path());
@@ -140,6 +146,31 @@ mod tests {
             "🗑️  Deleted capsules\n"
         );
         assert!(fixture.store.load_optional("capsules").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_name_that_is_not_installed_is_not_reported_as_deleted() {
+        let fixture = Fixture::new();
+        let printed = fixture.delete("capsule", "[[plugin]]\nname = \"capsules\"\n");
+        assert!(
+            printed.starts_with("⚠️  capsule is not installed."),
+            "{printed}"
+        );
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        assert!(fixture.store.load_optional("capsules").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_plugin_that_only_the_config_names_is_not_reported_as_deleted() {
+        let printed = Fixture::new().delete(
+            "mine",
+            "[[plugin]]\nname = \"mine\"\ncommand = \"/opt/mine\"\n",
+        );
+        assert!(printed.contains("mine is not installed"), "{printed}");
+        assert!(
+            printed.contains("which the node still tries to start"),
+            "{printed}"
+        );
     }
 
     #[test]
