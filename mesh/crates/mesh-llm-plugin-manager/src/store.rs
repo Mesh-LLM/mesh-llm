@@ -537,8 +537,9 @@ impl PluginStore {
             .map(|file| plugin_dir.join(file))
             .filter(|record| record.is_file())
             .collect();
-        if plugin_dir == self.root.join("installed") {
+        if name.eq_ignore_ascii_case("installed") {
             // A valid name too, but this directory holds the files of every plugin.
+            // Windows and macOS open it under any case.
             for record in &records {
                 fs::remove_file(record)
                     .with_context(|| format!("delete plugin metadata {}", record.display()))?;
@@ -980,6 +981,12 @@ mod tests {
         std::fs::create_dir_all(&named_installed.install_path).unwrap();
         store.save(&named_installed).unwrap();
 
+        // Windows and macOS find the record under this name too.
+        store.delete("Installed").unwrap();
+        assert!(files.join(DEFAULT_OFF_FILE).exists());
+
+        std::fs::create_dir_all(&named_installed.install_path).unwrap();
+        store.save(&named_installed).unwrap();
         assert!(store.delete("installed").unwrap());
         assert!(store.load("installed").is_err());
         assert!(!named_installed.install_path.exists());
