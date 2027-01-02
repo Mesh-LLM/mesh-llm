@@ -208,6 +208,7 @@ impl Node {
                 conn.close(0u32.into(), b"direct-path-raced");
                 return;
             }
+            state.forget_dead_peers_if_offline();
             state.track_connection(remote, conn.clone());
             state
                 .redial_backoff

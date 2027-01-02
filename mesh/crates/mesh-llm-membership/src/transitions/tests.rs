@@ -317,7 +317,7 @@ fn disallowed_removal_preserves_quarantine_and_rejection_records() {
 }
 
 #[test]
-fn direct_record_order_is_scoped_to_a_live_peer_and_connection() {
+fn direct_record_order_expires_when_neither_peer_nor_connection_remains() {
     use crate::state::DirectSnapshot;
 
     let mut state = MembershipState::default();
@@ -330,6 +330,7 @@ fn direct_record_order_is_scoped_to_a_live_peer_and_connection() {
     assert!(!state.stale_direct_snapshot(&id, snapshot(1, Some(10))));
     assert!(!state.stale_direct_snapshot(&id, snapshot(1, None)));
     assert!(!state.stale_direct_snapshot(&id, snapshot(2, Some(1))));
+    assert!(!state.connections.contains_key(&id));
     state.remove_peer(id).unwrap();
     assert!(!state.direct_snapshots.contains_key(&id));
 }

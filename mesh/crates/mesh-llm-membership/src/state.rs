@@ -20,6 +20,12 @@ pub struct DirectSnapshot {
     pub seq: Option<u64>,
 }
 
+impl DirectSnapshot {
+    pub(crate) fn is_installed(self, connection: Option<&Connection>) -> bool {
+        connection.is_some_and(|conn| conn.stable_id() == self.connection_id)
+    }
+}
+
 pub struct MembershipState {
     pub peers: HashMap<EndpointId, PeerInfo>,
     pub direct_snapshots: HashMap<EndpointId, DirectSnapshot>,

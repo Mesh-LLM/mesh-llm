@@ -305,6 +305,7 @@ impl Node {
 
         match displaced {
             Ok(displaced) => {
+                state.forget_dead_peers_if_offline();
                 // The caller closes this immediately on success. Bound its
                 // lifetime even if applying the replacement reply fails.
                 if let Some(previous) = state.track_connection(peer_id, new_conn.clone())
