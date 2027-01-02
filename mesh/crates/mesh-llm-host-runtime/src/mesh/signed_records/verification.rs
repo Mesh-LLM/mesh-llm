@@ -105,6 +105,32 @@ pub(in crate::mesh) struct PreparedRecords {
     pub sender_cache_record_present: bool,
 }
 
+impl PreparedRecords {
+    /// Direct routing uses the authenticated announcement. Its accompanying
+    /// verified record orders it only when both describe the same route.
+    pub(super) fn direct_route_sequence(
+        &self,
+        remote: EndpointId,
+        announcements: &[super::Announcement],
+    ) -> Option<u64> {
+        let (_, ann) = announcements.iter().find(|(addr, _)| addr.id == remote)?;
+        let sender = self
+            .nodes
+            .iter()
+            .find(|node| node.record.endpoint_id() == remote)?;
+        let header = sender.record.header();
+        let body = &sender.body;
+        if header.is_ahead_of(&NODE_RECORD, super::current_time_unix_ms())
+            || (body.role, body.http_port) != crate::protocol::local_role_to_proto(&ann.role)
+            || body.serving_models != ann.serving_models
+            || ann.hosted_models.as_ref() != Some(&body.hosted_models)
+        {
+            return None;
+        }
+        Some(header.seq)
+    }
+}
+
 impl Node {
     pub(in crate::mesh) async fn prepare_gossip_records(
         &self,

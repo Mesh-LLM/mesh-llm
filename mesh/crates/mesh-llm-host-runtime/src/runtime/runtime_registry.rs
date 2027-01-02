@@ -21,6 +21,7 @@ pub(super) struct RuntimeInstanceMetadata {
     thinking_efforts: Option<Vec<String>>,
     /// The instance issues inference receipts.
     receipts: bool,
+    owns_host_claim: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -143,6 +144,16 @@ pub(super) async fn register_runtime_instance(
     node: &mesh::Node,
     registration: RuntimeModelRegistration<'_>,
 ) {
+    // Startup tasks already hold a claim across backend replacements.
+    register_with_host_claim(registry, node, None, registration).await;
+}
+
+pub(super) async fn register_with_host_claim(
+    registry: &RuntimeInstanceRegistry,
+    node: &mesh::Node,
+    dynamic_api_port: Option<u16>,
+    registration: RuntimeModelRegistration<'_>,
+) {
     let RuntimeModelRegistration {
         primary_model_name,
         model_name,
@@ -176,23 +187,29 @@ pub(super) async fn register_runtime_instance(
         task_executor,
     )
     .await;
-    let (was_empty, context_changed, next_context, next_efforts, model_receipts) = {
+    let (claim_port, was_empty, context_changed, next_context, next_efforts, model_receipts) = {
         let mut guard = registry.lock().await;
         let instances = guard.entry(model_name.to_string()).or_default();
         let previous_context = runtime_registry_model_context(instances);
         let was_empty = instances.is_empty();
+        let (owns_host_claim, claim_port) = match instances.get(instance_id) {
+            Some(instance) => (instance.owns_host_claim, None),
+            None => (dynamic_api_port.is_some(), dynamic_api_port),
+        };
         instances.insert(
             instance_id.to_string(),
             RuntimeInstanceMetadata {
                 context_length,
                 thinking_efforts: thinking_efforts.clone(),
                 receipts,
+                owns_host_claim,
             },
         );
         let next_context = runtime_registry_model_context(instances);
         node.runtime_data_producer
             .publish_runtime_instance_registered(model_name, instance_id);
         (
+            claim_port,
             was_empty,
             previous_context != next_context,
             next_context,
@@ -201,6 +218,10 @@ pub(super) async fn register_runtime_instance(
         )
     };
 
+    if let Some(api_port) = claim_port {
+        node.claim_host_role(mesh::HostRoleClaim::LocalModel, api_port)
+            .await;
+    }
     if context_changed {
         set_advertised_model_context(node, model_name, next_context).await;
     }
@@ -232,17 +253,17 @@ pub(super) async fn unregister_runtime_instance(
     model_name: &str,
     instance_id: &str,
 ) -> bool {
-    let (removed, became_empty, context_changed, next_context, next_efforts, next_receipts) = {
+    let (release_claim, became_empty, context_changed, next_context, next_efforts, next_receipts) = {
         let mut guard = registry.lock().await;
         let Some(instances) = guard.get_mut(model_name) else {
             return false;
         };
         let previous_context = runtime_registry_model_context(instances);
-        let removed = instances.remove(instance_id).is_some();
-        if removed {
-            node.runtime_data_producer
-                .publish_runtime_instance_unregistered(instance_id);
-        }
+        let Some(removed) = instances.remove(instance_id) else {
+            return false;
+        };
+        node.runtime_data_producer
+            .publish_runtime_instance_unregistered(instance_id);
         let next_context = runtime_registry_model_context(instances);
         let next_efforts = model_thinking_efforts(instances);
         let next_receipts = model_issues_receipts(instances);
@@ -251,7 +272,7 @@ pub(super) async fn unregister_runtime_instance(
             guard.remove(model_name);
         }
         (
-            removed,
+            removed.owns_host_claim,
             became_empty,
             previous_context != next_context,
             next_context,
@@ -260,9 +281,6 @@ pub(super) async fn unregister_runtime_instance(
         )
     };
 
-    if !removed {
-        return false;
-    }
     node.unregister_native_backend(model_name, instance_id)
         .await;
     // The instances that remain may all issue receipts now; none remaining
@@ -273,14 +291,17 @@ pub(super) async fn unregister_runtime_instance(
         withdraw_advertised_model(node, model_name, "").await;
         remove_serving_assignment(node, model_name).await;
         crate::inference::skippy::forget_local_thinking(model_name);
-        true
     } else {
         set_advertised_thinking_efforts(node, model_name, next_efforts).await;
         if context_changed {
             set_advertised_model_context(node, model_name, next_context).await;
         }
-        false
     }
+    if release_claim {
+        node.release_host_role(mesh::HostRoleClaim::LocalModel)
+            .await;
+    }
+    became_empty
 }
 
 pub(super) async fn runtime_registry_has_model(
@@ -367,9 +388,10 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        register_runtime_instance(
+        register_with_host_claim(
             registry,
             node,
+            Some(9447),
             RuntimeModelRegistration {
                 primary_model_name: "test-model",
                 model_name: "test-model",
@@ -386,6 +408,64 @@ mod tests {
             },
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn runtime_instances_keep_the_public_http_route_until_the_last_unload() {
+        let host = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        let client = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+            .await
+            .unwrap();
+        let registry = Arc::default();
+        let role = mesh::NodeRole::Host { http_port: 9447 };
+
+        register(&registry, &host, "one", &[]).await;
+        let check_route = async |expected_role: &mesh::NodeRole, routable: bool| {
+            client.sync_from_peer_for_tests(&host).await;
+            let peer = client
+                .peers()
+                .await
+                .into_iter()
+                .find(|p| p.id == host.id())
+                .unwrap();
+            assert_eq!(&peer.role, expected_role);
+            assert_eq!(mesh::routes_http_model(&peer, "test-model"), routable);
+        };
+        check_route(&role, true).await;
+
+        register(&registry, &host, "one", &[]).await;
+        register(&registry, &host, "two", &[]).await;
+        assert!(!unregister_runtime_instance(&registry, &host, "test-model", "one").await);
+        assert!(!unregister_runtime_instance(&registry, &host, "test-model", "one").await);
+        assert_eq!(host.role().await, role);
+        check_route(&role, true).await;
+        assert!(unregister_runtime_instance(&registry, &host, "test-model", "two").await);
+        assert_eq!(host.role().await, mesh::NodeRole::Worker);
+        check_route(&mesh::NodeRole::Worker, false).await;
+
+        host.claim_host_role(mesh::HostRoleClaim::PluginInference, 9447)
+            .await;
+        register(&registry, &host, "three", &[]).await;
+        assert!(unregister_runtime_instance(&registry, &host, "test-model", "three").await);
+        assert_eq!(host.role().await, role);
+        check_route(&role, false).await;
+        host.release_host_role(mesh::HostRoleClaim::PluginInference)
+            .await;
+        assert_eq!(host.role().await, mesh::NodeRole::Worker);
+    }
+
+    #[tokio::test]
+    async fn registering_a_model_never_promotes_a_client() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+            .await
+            .unwrap();
+        let registry = Arc::default();
+        register(&registry, &node, "one", &[]).await;
+        assert_eq!(node.role().await, mesh::NodeRole::Client);
+        assert!(unregister_runtime_instance(&registry, &node, "test-model", "one").await);
+        assert_eq!(node.role().await, mesh::NodeRole::Client);
     }
 
     async fn advertised_efforts(node: &mesh::Node) -> Option<Vec<String>> {
@@ -456,6 +536,7 @@ mod tests {
             context_length: Some(8192),
             thinking_efforts: Some(efforts.iter().map(|effort| (*effort).into()).collect()),
             receipts: false,
+            owns_host_claim: false,
         }
     }
 

@@ -413,9 +413,10 @@ Receivers apply these rules to every kind:
    kind's domain tag, and its body must decode and pass the same checks as
    the unsigned equivalent (shape checks for `NodeRecord`; bounds, freshness
    and routable-model filtering for cache affinity).
-2. The highest `seq` per node and kind wins. A node's own record over its own
-   connection may lower `seq` (for example after a restart with a slower
-   clock); a relay can only move a record forward.
+2. A relay can only move a record forward. A direct peer can start a new
+   connection with a lower `seq`, for example after a restart with a slower
+   clock. Streams still draining on a replaced connection cannot change the
+   peer's current route.
 3. A record older than the kind's max age is dropped when it arrives through
    a relay, and no node forwards one. A node's own record over its own
    connection is still accepted when expired (for example after a restart
@@ -427,8 +428,17 @@ Receivers apply these rules to every kind:
    round because its advertisement time changes.
 4. In compatibility mode, an accepted node record replaces the frame's unsigned
    entry for the same node, and accepted cache affinity replaces the unsigned copy.
-   The sender's own unsigned entry is always applied, because the connection
-   authenticates it and it carries the direct-only data.
+   The connection authenticates the sender's own unsigned entry, which carries
+   the direct-only data.
+
+Hosts capture and sign their own announcements in order. When a verified
+`NodeRecord` agrees with the direct entry on role, HTTP port, serving models
+and hosted models, its `seq` orders those announcements on that connection.
+A delayed stream with a lower sequence cannot undo a load or restore a
+withdrawn route. Equal sequences can still refresh direct observations.
+Without a matching verified record, including when an older peer sends only
+an unsigned entry, the receiver has no sequence to compare and still accepts
+the direct announcement.
 
 ### Compact exchange
 

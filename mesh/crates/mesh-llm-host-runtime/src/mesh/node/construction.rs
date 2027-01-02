@@ -5,6 +5,7 @@ use super::*;
 use crate::mesh::private_nodes::PrivateNodes;
 use crate::mesh::request_tier::RequestTierOwners;
 use crate::mesh::state_owner::StateOwner;
+use crate::network::peer_blocks::PeerBlocks;
 
 pub(crate) struct ScopedNodeIdentity {
     pub key: SecretKey,
@@ -183,6 +184,7 @@ impl Node {
             gossip_verification: Arc::default(),
             unadmitted_decodes: Arc::default(),
             inbound_connection_slots: super::pre_admission::new_inbound_connection_slots(),
+            gossip_snapshot: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -242,10 +244,7 @@ impl Node {
             gpu_compute_tflops_fp16: Arc::new(tokio::sync::Mutex::new(None)),
             config_state: Arc::new(tokio::sync::Mutex::new(config_state_init)),
             live_request_defaults,
-            peer_blocks: identity.as_ref().map_or_else(
-                crate::network::peer_blocks::PeerBlocks::for_this_node,
-                |identity| crate::network::peer_blocks::PeerBlocks::load(&identity.state_dir),
-            ),
+            peer_blocks: state_dir.map_or_else(PeerBlocks::for_this_node, PeerBlocks::load),
             receipt_audits: Arc::default(),
             route_target_health: Arc::new(std::sync::OnceLock::new()),
             config_revision_tx: Arc::new(tokio::sync::watch::channel(config_revision_init).0),

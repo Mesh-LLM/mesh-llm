@@ -317,6 +317,25 @@ fn disallowed_removal_preserves_quarantine_and_rejection_records() {
 }
 
 #[test]
+fn direct_record_order_expires_when_neither_peer_nor_connection_remains() {
+    use crate::state::DirectSnapshot;
+
+    let mut state = MembershipState::default();
+    let ann = test_announcement(None);
+    let id = ann.addr.id;
+    state.insert_new_direct_peer(id, ann.addr.clone(), &ann, OwnershipSummary::default());
+    let snapshot = |connection_id, seq| DirectSnapshot { connection_id, seq };
+    state.direct_snapshots.insert(id, snapshot(1, Some(10)));
+    assert!(state.stale_direct_snapshot(&id, snapshot(1, Some(9))));
+    assert!(!state.stale_direct_snapshot(&id, snapshot(1, Some(10))));
+    assert!(!state.stale_direct_snapshot(&id, snapshot(1, None)));
+    assert!(!state.stale_direct_snapshot(&id, snapshot(2, Some(1))));
+    assert!(!state.connections.contains_key(&id));
+    state.remove_peer(id).unwrap();
+    assert!(!state.direct_snapshots.contains_key(&id));
+}
+
+#[test]
 fn full_removal_clears_rejections_even_without_a_peer() {
     let mut state = MembershipState::default();
     let ann = test_announcement(None);

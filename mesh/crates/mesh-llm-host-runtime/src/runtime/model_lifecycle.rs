@@ -11,7 +11,7 @@ use super::{
     find_remote_catalog_model_exact_blocking, local_process_payload, next_runtime_instance_id,
     plan_model_target_reconciliation, publish_runtime_llama_slots,
     publish_runtime_llama_unavailable, record_runtime_operational_event_with_context,
-    refresh_dashboard_context_usage, register_runtime_instance, remove_dashboard_context_usage,
+    refresh_dashboard_context_usage, register_with_host_claim, remove_dashboard_context_usage,
     remove_dashboard_process, remove_runtime_local_target, remove_serving_assignment,
     resolve_model, runtime_model_ctx_size_override, runtime_model_sizing,
     runtime_process_payload_with_status, runtime_registry_has_model,

@@ -20,7 +20,7 @@ use mesh_llm_membership::announcements::{
     RebroadcastAnnouncements, peer_is_idle_transitive_client, version_allowed_for_rebroadcast,
 };
 
-use mesh_llm_membership::state::MembershipState;
+use mesh_llm_membership::state::{DirectSnapshot, MembershipState};
 use mesh_llm_membership::transitions::{TransitiveMention, TransitivePeerUpdate};
 use tokio::sync::MutexGuard;
 
@@ -54,6 +54,7 @@ const CLIENT_AUTO_JOIN_PROBE_TIMEOUT: std::time::Duration = PEER_CONNECT_AND_GOS
 #[derive(Clone, Copy)]
 pub(crate) struct AnnouncedPeerContext {
     remote: EndpointId,
+    snapshot: Option<DirectSnapshot>,
     rtt_ms: Option<u32>,
     negotiated_protocol_generation: Option<u32>,
     direct_peer_requirements_validated: bool,
@@ -64,6 +65,7 @@ impl AnnouncedPeerContext {
     const fn direct(remote: EndpointId, negotiated_protocol_generation: Option<u32>) -> Self {
         Self {
             remote,
+            snapshot: None,
             rtt_ms: None,
             negotiated_protocol_generation,
             direct_peer_requirements_validated: true,
@@ -234,12 +236,7 @@ impl Node {
                 );
             }
             if self
-                .add_peer_after_direct_requirements_validated(
-                    remote,
-                    addr.clone(),
-                    ann,
-                    context.negotiated_protocol_generation,
-                )
+                .apply_direct_snapshot(remote, addr.clone(), ann, context.snapshot)
                 .await
             {
                 if let Some(ref their_id) = ann.mesh_id {
@@ -267,6 +264,7 @@ impl Node {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) async fn apply_announced_peers(
         &self,
         remote: EndpointId,
@@ -279,6 +277,7 @@ impl Node {
             their_announcements,
             AnnouncedPeerContext {
                 remote,
+                snapshot: None,
                 rtt_ms,
                 negotiated_protocol_generation,
                 direct_peer_requirements_validated,
@@ -767,7 +766,7 @@ impl Node {
             let mut state = self.state.lock().await;
             state.dead_peers.remove(&peer_id);
             state.departed_peers.remove(&peer_id);
-            state.connections.insert(peer_id, conn.clone());
+            state.track_connection(peer_id, conn.clone());
             state
                 .redial_backoff
                 .connected(peer_id, std::time::Instant::now());
@@ -840,6 +839,7 @@ impl Node {
         rtt_ms: u32,
         their_announcements: &[(EndpointAddr, PeerAnnouncement)],
         discover_peers: bool,
+        snapshot: Option<DirectSnapshot>,
     ) -> Result<()> {
         // A dial or redial is tracked only after this, so a reply with nothing
         // live is the first connection back.
@@ -848,6 +848,7 @@ impl Node {
             their_announcements,
             AnnouncedPeerContext {
                 remote,
+                snapshot,
                 rtt_ms: Some(rtt_ms),
                 negotiated_protocol_generation: Some(NODE_PROTOCOL_GENERATION),
                 direct_peer_requirements_validated: false,
@@ -982,12 +983,23 @@ impl Node {
         .await;
     }
 
+    #[cfg(test)]
     pub(crate) async fn add_peer_after_direct_requirements_validated(
         &self,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         _negotiated_protocol_generation: Option<u32>,
+    ) -> bool {
+        self.apply_direct_snapshot(id, addr, ann, None).await
+    }
+
+    async fn apply_direct_snapshot(
+        &self,
+        id: EndpointId,
+        addr: EndpointAddr,
+        ann: &PeerAnnouncement,
+        snapshot: Option<DirectSnapshot>,
     ) -> bool {
         // Reject ingest from peers below the supported version floor. They
         // are not added to local state, do not appear in /api/status, and
@@ -1009,6 +1021,11 @@ impl Node {
         // Held until the peer is listed: a revocation that comes in between
         // would check the peers before this one is there.
         let mut state = self.state.lock().await;
+        // A newer exchange can finish between decoding and applying this
+        // one. Check under the same lock as the peer update.
+        if snapshot.is_some_and(|s| state.stale_direct_snapshot(&id, s)) {
+            return false;
+        }
         let owner_summary = self
             .peer_owner_summary(id, ann.owner_attestation.as_ref())
             .await;

@@ -325,3 +325,335 @@ async fn a_malformed_index_costs_a_full_exchange_and_never_a_heartbeat() {
     b.close_endpoint().await;
     responder.abort();
 }
+
+#[tokio::test]
+async fn replacing_a_connection_allows_a_sequence_reset_and_ignores_its_draining_streams() {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let listener = listen(&sender);
+    let conn = connect(&receiver, &sender).await;
+    let old_id = conn.stable_id().wrapping_add(1);
+    let id = sender.id();
+    // The restarted peer has a lower sequence than its previous process.
+    let restart = route_order::snapshot(&sender, &receiver, false).await;
+    let old = route_order::snapshot(&sender, &receiver, true).await;
+    let (delayed, _) = receiver
+        .receive_gossip_reply(id, old_id, V1, &old)
+        .await
+        .unwrap();
+    receiver.remember_incoming_connection(id, &conn).await;
+    let (first, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &restart)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    receiver
+        .apply_gossip_reply(id, delayed, 5, false)
+        .await
+        .unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+    let (another, _) = receiver
+        .receive_first_gossip(id, old_id, V1, &old)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, another).await.unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+
+    let (next, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &old)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, next).await.unwrap();
+    route_order::assert_route(&receiver, &sender, true).await;
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+    within(listener).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_draining_stream_stays_retired_after_its_replacement_disconnects() {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let (old, _old_peer) = pair(&receiver, &sender).await;
+    let (new, _new_peer) = pair(&receiver, &sender).await;
+    let id = sender.id();
+    let withdrawal = route_order::snapshot(&sender, &receiver, false).await;
+    let stale = route_order::snapshot(&sender, &receiver, true).await;
+    receiver.remember_incoming_connection(id, &old).await;
+    let (delayed, _) = receiver
+        .receive_gossip_reply(id, old.stable_id(), V1, &stale)
+        .await
+        .unwrap();
+    receiver.remember_incoming_connection(id, &new).await;
+    let (first, _) = receiver
+        .receive_first_gossip(id, new.stable_id(), V1, &withdrawal)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+
+    new.close(0u32.into(), b"test disconnect");
+    receiver.remove_closed_connection(id, new.stable_id()).await;
+    receiver
+        .apply_gossip_reply(id, delayed, 5, false)
+        .await
+        .unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+    let (late, _) = receiver
+        .receive_first_gossip(id, old.stable_id(), V1, &stale)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, late).await.unwrap();
+    route_order::assert_route(&receiver, &sender, false).await;
+    {
+        let state = receiver.state.lock().await;
+        let record = NodeRecord::decode(state.node_records.get(&id).unwrap().body()).unwrap();
+        assert!(record.hosted_models.is_empty());
+    }
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+}
+
+async fn pair(receiver: &Node, sender: &Node) -> (Connection, Connection) {
+    let accept = async { sender.endpoint.accept().await.unwrap().await.unwrap() };
+    tokio::join!(connect(receiver, sender), within(accept))
+}
+
+async fn assert_direct_and_relay_routes(receiver: &Node, sender: &Node, hosting: bool) {
+    route_order::assert_route(receiver, sender, hosting).await;
+    let state = receiver.state.lock().await;
+    let record = NodeRecord::decode(state.node_records.get(&sender.id()).unwrap().body()).unwrap();
+    assert_eq!(
+        record.hosted_models.iter().any(|model| model == "model"),
+        hosting
+    );
+    assert_eq!(
+        record.role == crate::proto::node::NodeRole::Host as i32,
+        hosting
+    );
+}
+
+#[tokio::test]
+async fn heartbeat_keeps_the_newest_direct_frame_until_the_first_listing() {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let (conn, _peer) = pair(&receiver, &sender).await;
+    let id = sender.id();
+    receiver.remember_incoming_connection(id, &conn).await;
+    let old = route_order::snapshot(&sender, &receiver, true).await;
+    let current = route_order::snapshot(&sender, &receiver, false).await;
+    let (delayed, _) = receiver
+        .receive_gossip_reply(id, conn.stable_id(), V1, &old)
+        .await
+        .unwrap();
+    let (first, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &current)
+        .await
+        .unwrap();
+    assert!(!receiver.state.lock().await.peers.contains_key(&id));
+    receiver.retain_live_heartbeat_state().await;
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    receiver
+        .apply_gossip_reply(id, delayed, 5, false)
+        .await
+        .unwrap();
+    assert_direct_and_relay_routes(&receiver, &sender, false).await;
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+}
+
+#[tokio::test]
+async fn a_removed_peer_cannot_return_on_a_delayed_reply_from_its_open_connection() {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let (conn, _peer) = pair(&receiver, &sender).await;
+    let id = sender.id();
+    receiver.remember_incoming_connection(id, &conn).await;
+    let host = route_order::snapshot(&sender, &receiver, true).await;
+    let (delayed, _) = receiver
+        .receive_gossip_reply(id, conn.stable_id(), V1, &host)
+        .await
+        .unwrap();
+    let withdrawal = route_order::snapshot(&sender, &receiver, false).await;
+    let (first, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &withdrawal)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    assert_direct_and_relay_routes(&receiver, &sender, false).await;
+
+    receiver.handle_peer_death(id).await;
+    receiver.retain_live_heartbeat_state().await;
+    {
+        let state = receiver.state.lock().await;
+        assert_eq!(state.connections[&id].stable_id(), conn.stable_id());
+        assert!(!state.peers.contains_key(&id));
+        assert!(!state.node_records.contains(&id));
+    }
+    receiver
+        .apply_gossip_reply(id, delayed, 5, false)
+        .await
+        .unwrap();
+    assert!(!receiver.state.lock().await.peers.contains_key(&id));
+    let (late, _) = receiver
+        .receive_gossip_reply(id, conn.stable_id(), V1, &host)
+        .await
+        .unwrap();
+    receiver
+        .apply_gossip_reply(id, late, 5, false)
+        .await
+        .unwrap();
+    {
+        let state = receiver.state.lock().await;
+        assert!(!state.peers.contains_key(&id));
+        assert!(!state.node_records.contains(&id));
+    }
+
+    // Heartbeat intentionally leaves this connection open for a real recovery.
+    let fresh = route_order::snapshot(&sender, &receiver, true).await;
+    let (next, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &fresh)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, next).await.unwrap();
+    assert_direct_and_relay_routes(&receiver, &sender, true).await;
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+}
+
+enum Swap {
+    Online,
+    FirstConnectionBack,
+    LostRace,
+}
+
+async fn establish_route(receiver: &Node, sender: &Node, conn: &Connection, hosting: bool) {
+    let id = sender.id();
+    receiver.remember_incoming_connection(id, conn).await;
+    let before = route_order::snapshot(sender, receiver, hosting).await;
+    let (first, _) = receiver
+        .receive_first_gossip(id, conn.stable_id(), V1, &before)
+        .await
+        .unwrap();
+    receiver.apply_first_gossip(id, first).await.unwrap();
+    assert_direct_and_relay_routes(receiver, sender, hosting).await;
+}
+
+// Control the replacement's only reply so a later heartbeat cannot mask a lost update.
+async fn exchange_replacement(
+    receiver: &Node,
+    sender: &Node,
+    old: &Connection,
+    reverse_dial: bool,
+    lose_race: bool,
+) {
+    let id = sender.id();
+    let (replacement, responder) = pair(receiver, sender).await;
+    let after = route_order::snapshot(sender, receiver, reverse_dial).await;
+    let answer = async {
+        let (mut send, mut recv) = responder.accept_bi().await.unwrap();
+        let mut kind = [0];
+        recv.read_exact(&mut kind).await.unwrap();
+        assert_eq!(kind, [STREAM_GOSSIP]);
+        read_frame(&mut recv).await;
+        let winner = if lose_race {
+            let (conn, other) = pair(receiver, sender).await;
+            receiver.remember_incoming_connection(id, &conn).await;
+            Some((conn, other))
+        } else {
+            None
+        };
+        write_len_prefixed(&mut send, &after).await.unwrap();
+        send.finish().unwrap();
+        winner
+    };
+    let install = async {
+        if reverse_dial {
+            receiver
+                .install_direct_path_request_connection(id, replacement.clone())
+                .await;
+        } else {
+            let installed = receiver
+                .validate_and_install_relay_health_replacement(
+                    id,
+                    old.stable_id(),
+                    None,
+                    replacement.clone(),
+                )
+                .await;
+            assert_eq!(installed, !lose_race);
+        }
+    };
+    let (winner, ()) = tokio::join!(within(answer), within(install));
+    let expected = winner.as_ref().map_or(&replacement, |(conn, _)| conn);
+    assert_eq!(
+        receiver.state.lock().await.connections[&id].stable_id(),
+        expected.stable_id()
+    );
+    let hosting = if lose_race {
+        !reverse_dial
+    } else {
+        reverse_dial
+    };
+    assert_direct_and_relay_routes(receiver, sender, hosting).await;
+    // The test calls the guarded swap directly, without the relay monitor
+    // that normally closes its previous connection on success.
+    if !reverse_dial && !lose_race {
+        within(old.closed()).await;
+    }
+}
+
+async fn replace_route(reverse_dial: bool, swap: Swap) {
+    let sender = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let receiver = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let (old, _previous_peer) = pair(&receiver, &sender).await;
+    establish_route(&receiver, &sender, &old, !reverse_dial).await;
+    let offline = matches!(swap, Swap::FirstConnectionBack);
+    if offline {
+        old.close(0u32.into(), b"test offline");
+        within(old.closed()).await;
+    }
+    let failed = test_endpoint_id(0x26);
+    let departed = test_endpoint_id(0x27);
+    {
+        let mut state = receiver.state.lock().await;
+        state.dead_peers.insert(failed, Instant::now());
+        state.departed_peers.insert(departed, Instant::now());
+    }
+    let lose_race = matches!(swap, Swap::LostRace);
+    exchange_replacement(&receiver, &sender, &old, reverse_dial, lose_race).await;
+    {
+        let state = receiver.state.lock().await;
+        assert_eq!(state.dead_peers.contains_key(&failed), !offline);
+        assert!(state.departed_peers.contains_key(&departed));
+    }
+    receiver.close_endpoint().await;
+    sender.close_endpoint().await;
+}
+
+#[tokio::test]
+async fn a_reverse_dial_applies_the_replacements_load() {
+    replace_route(true, Swap::Online).await;
+}
+
+#[tokio::test]
+async fn a_relay_refresh_applies_the_replacements_withdrawal() {
+    replace_route(false, Swap::Online).await;
+}
+
+#[tokio::test]
+async fn a_reverse_dial_clears_only_failed_redials_after_going_offline() {
+    replace_route(true, Swap::FirstConnectionBack).await;
+}
+
+#[tokio::test]
+async fn a_relay_refresh_clears_only_failed_redials_after_going_offline() {
+    replace_route(false, Swap::FirstConnectionBack).await;
+}
+
+#[tokio::test]
+async fn a_replacement_losing_the_swap_cannot_apply_its_reply() {
+    for reverse_dial in [true, false] {
+        replace_route(reverse_dial, Swap::LostRace).await;
+    }
+}

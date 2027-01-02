@@ -81,6 +81,13 @@ impl MembershipState {
 
     /// Stop holding (and so relaying) any signed record for `id`.
     pub fn forget_signed_records(&mut self, id: &EndpointId) {
+        // A failed heartbeat can unlist the peer and keep its connection.
+        // Older replies on that connection still have to lose.
+        if let Some(snapshot) = self.direct_snapshots.get(id)
+            && !snapshot.is_installed(self.connections.get(id))
+        {
+            self.direct_snapshots.remove(id);
+        }
         self.node_records.remove(id);
         self.cache_affinity_records.remove(id);
     }
@@ -287,9 +294,17 @@ impl MembershipState {
         self.direct_path_request_last_at
             .retain(|_, ts| ts.elapsed() < direct_path_cooldown);
         let peers = &self.peers;
-        self.node_records.retain(|id| peers.contains_key(id));
-        self.cache_affinity_records
-            .retain(|id| peers.contains_key(id));
+        self.retired_connections
+            .retain(|_, conn| conn.upgrade().is_some());
+        // Resolution precedes the first listing. Keep the sequence and the
+        // records it protects while that connection is still installed.
+        self.direct_snapshots.retain(|id, snapshot| {
+            peers.contains_key(id) || snapshot.is_installed(self.connections.get(id))
+        });
+        let keep =
+            |id: &EndpointId| peers.contains_key(id) || self.direct_snapshots.contains_key(id);
+        self.node_records.retain(keep);
+        self.cache_affinity_records.retain(keep);
         expired
     }
 }

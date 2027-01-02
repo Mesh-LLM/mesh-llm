@@ -796,7 +796,7 @@ impl Node {
             state.peers.get(&peer_id).is_some_and(PeerInfo::is_admitted),
             "the peer is not admitted"
         );
-        state.connections.insert(peer_id, conn.clone());
+        state.track_connection(peer_id, conn.clone());
         state
             .redial_backoff
             .connected(peer_id, std::time::Instant::now());
@@ -1101,7 +1101,7 @@ impl Node {
         // and a record left behind would block the next redial.
         state.dead_peers.remove(&dead_id);
         state.departed_peers.remove(&dead_id);
-        state.connections.insert(dead_id, new_conn.clone());
+        state.track_connection(dead_id, new_conn.clone());
         state
             .redial_backoff
             .connected(dead_id, std::time::Instant::now());

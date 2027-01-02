@@ -91,7 +91,7 @@ async fn entries_of_a_sender_that_is_not_let_in_do_nothing() {
     let first = encode(&a.node, &first, b.id());
 
     b.use_clock();
-    let received = b.node.receive_first_gossip(a.id(), V1, &first).await;
+    let received = b.node.receive_first_gossip(a.id(), 1, V1, &first).await;
 
     assert!(received.is_err(), "nothing of it is applied");
     assert!(!b.knows(a.id()).await);
@@ -482,7 +482,7 @@ async fn replaying_the_entire_frame_rejects_the_stale_direct_proof() {
     a.use_clock();
     let error = a
         .node
-        .receive_first_gossip(b.id(), V1, &bytes)
+        .receive_first_gossip(b.id(), 1, V1, &bytes)
         .await
         .err()
         .expect("a stale direct proof must be rejected");

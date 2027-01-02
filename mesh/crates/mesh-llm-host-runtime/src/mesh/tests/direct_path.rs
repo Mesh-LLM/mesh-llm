@@ -99,17 +99,13 @@ fn direct_rescue_uses_same_identity_and_stays_alive_with_installed_connection() 
                 .expect("loopback direct rescue should connect");
             assert_eq!(rescue_endpoint.id(), node.id());
             assert!(selected_connection_is_direct(&replacement));
-            assert!(
-                node.refreshed_connection_completed_gossip(remote.id(), &replacement)
-                    .await
-            );
             let replacement_id = replacement.stable_id();
             assert!(
-                node.install_refreshed_peer_connection(
+                node.validate_and_install_relay_health_replacement(
                     remote.id(),
                     existing_id,
-                    replacement.clone(),
                     Some(rescue_endpoint),
+                    replacement.clone(),
                 )
                 .await
             );

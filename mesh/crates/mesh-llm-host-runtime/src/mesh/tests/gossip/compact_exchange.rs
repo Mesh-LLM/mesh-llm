@@ -22,6 +22,8 @@ mod hostile;
 mod mesh;
 #[path = "compact_quic.rs"]
 mod quic;
+#[path = "route_order.rs"]
+mod route_order;
 
 const V1: ControlProtocol = ControlProtocol::ProtoV1;
 const MINUTE_MS: i64 = 60_000;
@@ -127,7 +129,7 @@ impl SimNode {
         self.use_clock();
         let node = &self.node;
         let (mut first, theirs) = node
-            .receive_first_gossip(remote, V1, &self.readable(frame))
+            .receive_first_gossip(remote, 1, V1, &self.readable(frame))
             .await
             .unwrap();
         let mut scope = node.reply_scope(remote).await;
@@ -194,7 +196,7 @@ async fn exchange_without_push(initiator: &SimNode, responder: &SimNode) -> Fram
 
     initiator.use_clock();
     let (received, theirs) = node
-        .receive_gossip_reply(remote, V1, &initiator.readable(&reply))
+        .receive_gossip_reply(remote, 1, V1, &initiator.readable(&reply))
         .await
         .unwrap();
     let push = match (&sent, &theirs) {

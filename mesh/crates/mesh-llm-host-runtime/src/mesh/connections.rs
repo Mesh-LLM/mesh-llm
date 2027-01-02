@@ -729,7 +729,7 @@ impl Node {
             ));
         }
         state.forget_dead_peers_if_offline();
-        let replaced = state.connections.insert(remote, conn.clone());
+        let replaced = state.track_connection(remote, conn.clone());
         state
             .redial_backoff
             .connected(remote, std::time::Instant::now());
@@ -957,7 +957,7 @@ impl Node {
         {
             {
                 let mut state = self.state.lock().await;
-                state.connections.insert(remote, new_conn.clone());
+                state.track_connection(remote, new_conn.clone());
                 state
                     .redial_backoff
                     .connected(remote, std::time::Instant::now());
@@ -1017,8 +1017,7 @@ impl Node {
 
     pub(crate) fn spawn_gossip_stream(
         &self,
-        remote: EndpointId,
-        protocol: ControlProtocol,
+        conn: Connection,
         send: iroh::endpoint::SendStream,
         recv: iroh::endpoint::RecvStream,
         slot: Option<tokio::sync::OwnedSemaphorePermit>,
@@ -1026,11 +1025,11 @@ impl Node {
         let node = self.clone();
         tokio::spawn(async move {
             let _slot = slot;
-            if let Err(error) = node
-                .handle_gossip_stream(remote, protocol, send, recv)
-                .await
-            {
-                tracing::warn!("Gossip stream error from {}: {error}", remote.fmt_short());
+            if let Err(error) = node.handle_gossip_stream(&conn, send, recv).await {
+                tracing::warn!(
+                    "Gossip stream error from {}: {error}",
+                    conn.remote_id().fmt_short()
+                );
             }
         });
     }
@@ -1227,17 +1226,18 @@ impl Node {
 impl Node {
     pub(crate) fn spawn_non_tunnel_mesh_stream(
         &self,
-        remote: EndpointId,
+        conn: &Connection,
         protocol: ControlProtocol,
         stream_type: u8,
         send: iroh::endpoint::SendStream,
         recv: iroh::endpoint::RecvStream,
         slot: Option<tokio::sync::OwnedSemaphorePermit>,
     ) {
+        let remote = conn.remote_id();
         match stream_type {
             STREAM_NATIVE_CHAT => self.spawn_native_chat_stream(remote, send, recv),
             STREAM_NATIVE_TASK => self.spawn_native_task_stream(remote, send, recv),
-            STREAM_GOSSIP => self.spawn_gossip_stream(remote, protocol, send, recv, slot),
+            STREAM_GOSSIP => self.spawn_gossip_stream(conn.clone(), send, recv, slot),
             STREAM_TUNNEL_MAP => self.spawn_tunnel_map_stream(remote, protocol, recv),
             STREAM_ROUTE_REQUEST => {
                 self.spawn_route_request_stream(remote, protocol, send, recv, slot)
@@ -1599,7 +1599,7 @@ impl Node {
             let mut state = self.state.lock().await;
             state.dead_peers.remove(&peer_id);
             state.departed_peers.remove(&peer_id);
-            state.connections.insert(peer_id, conn.clone());
+            state.track_connection(peer_id, conn.clone());
             state
                 .redial_backoff
                 .connected(peer_id, std::time::Instant::now());

@@ -383,6 +383,7 @@ async fn make_configured_test_node(
         inbound_connection_slots: Arc::new(tokio::sync::Semaphore::new(
             crate::mesh::pre_admission::MAX_INBOUND_CONNECTIONS,
         )),
+        gossip_snapshot: Arc::default(),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
         peer_discovery: Arc::default(),
