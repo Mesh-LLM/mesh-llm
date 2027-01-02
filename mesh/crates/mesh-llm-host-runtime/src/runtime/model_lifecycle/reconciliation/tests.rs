@@ -156,10 +156,11 @@ mod synthetic {
     }
 
     #[tokio::test]
-    #[serial_test::serial]
+    #[serial_test::serial(runtime_event_engine_state, sim_runtime_env)]
     async fn a_missing_companion_keeps_the_healthy_instance_serving() {
-        // The test Hub also owns the process-wide cache and download policy.
-        #[serial_test::serial(sim_runtime_env, runtime_event_engine_state)]
+        // Match the configured draft tests: take the event lock before the
+        // test Hub's global cache and download policy lock.
+        #[serial_test::serial]
         async fn check_replacement() {
             use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config};
             use crate::runtime::capacity::{RuntimeCapacityPool, RuntimeCapacityRequest};
