@@ -45,6 +45,16 @@ impl std::fmt::Display for NodeHasLeft {
 
 impl std::error::Error for NodeHasLeft {}
 
+/// Validated by the decoder, but no records have been admitted for relay yet.
+/// A replacement holds this only until it wins or loses the connection swap.
+pub(in crate::mesh) struct PendingReply {
+    inbound: InboundGossip,
+    plugin_keys: Announced,
+    rtt_ms: u32,
+    // Keep the decode permit until the frame or its resolved form is dropped.
+    turn: Option<OwnedSemaphorePermit>,
+}
+
 impl Node {
     async fn ensure_not_left(&self) -> Result<()> {
         if self.state.lock().await.left {
@@ -60,6 +70,15 @@ impl Node {
         conn: &Connection,
         remote: EndpointId,
     ) -> Result<(ReceivedGossip, u32)> {
+        let pending = self.request_gossip_reply(conn, remote).await?;
+        Ok(self.resolve_reply(remote, conn, pending).await)
+    }
+
+    async fn request_gossip_reply(
+        &self,
+        conn: &Connection,
+        remote: EndpointId,
+    ) -> Result<PendingReply> {
         self.ensure_not_left().await?;
         let protocol = connection_protocol(conn);
         let t0 = std::time::Instant::now();
@@ -83,18 +102,77 @@ impl Node {
         // Before the decode, so that the decoded message never waits for the remote.
         let _ = recv.read_to_end(0).await;
 
-        let (reply, theirs) = self
-            .receive_gossip_reply(remote, conn.stable_id(), protocol, &buf)
+        let (turn, inbound, plugin_keys) = self
+            .decode_direct_gossip(protocol, remote, &buf, true)
             .await?;
         drop(buf);
         if let Some(sent) = sent {
-            self.follow_up(conn, send, remote, &sent, theirs).await;
+            self.follow_up(conn, send, remote, &sent, inbound.peer_index.clone())
+                .await;
         }
-        Ok((reply, rtt_ms))
+        Ok(PendingReply {
+            inbound,
+            plugin_keys,
+            rtt_ms,
+            turn,
+        })
+    }
+
+    async fn resolve_reply(
+        &self,
+        remote: EndpointId,
+        conn: &Connection,
+        pending: PendingReply,
+    ) -> (ReceivedGossip, u32) {
+        let reply = self
+            .resolve_direct_gossip(
+                remote,
+                conn.stable_id(),
+                pending.turn,
+                pending.inbound,
+                pending.plugin_keys,
+            )
+            .await;
+        (reply, pending.rtt_ms)
+    }
+
+    pub(in crate::mesh) async fn probe_replacement(
+        &self,
+        conn: &Connection,
+    ) -> Result<PendingReply> {
+        let remote = conn.remote_id();
+        let pending = self.request_gossip_reply(conn, remote).await?;
+        let sender = super::admission::direct_announcement(&pending.inbound.announcements, remote)?;
+        anyhow::ensure!(
+            super::version_allowed_for_rebroadcast(sender.version.as_deref()),
+            "replacement peer is below the supported version floor"
+        );
+        Ok(pending)
+    }
+
+    /// Apply only after the guarded swap. In particular, do not admit a
+    /// losing connection's signed route to the relay cache during its probe.
+    pub(in crate::mesh) async fn apply_replacement_reply(
+        &self,
+        conn: &Connection,
+        pending: PendingReply,
+    ) -> bool {
+        let remote = conn.remote_id();
+        let (reply, rtt_ms) = self.resolve_reply(remote, conn, pending).await;
+        if let Err(error) = self.apply_gossip_reply(remote, reply, rtt_ms, false).await {
+            tracing::debug!(peer = %remote.fmt_short(), %error, "Replacement gossip failed after installation");
+            self.remove_connection_if_stable_id(remote, conn).await;
+            conn.close(0u32.into(), b"replacement-gossip-failed");
+            self.release_direct_rescue_endpoint(remote, conn.stable_id())
+                .await;
+            return false;
+        }
+        true
     }
 
     /// Validates the responder's reply and admits its records. Nothing else is
     /// applied yet. Also returns the reply's index, if it has one.
+    #[cfg(test)]
     pub(in crate::mesh) async fn receive_gossip_reply(
         &self,
         remote: EndpointId,

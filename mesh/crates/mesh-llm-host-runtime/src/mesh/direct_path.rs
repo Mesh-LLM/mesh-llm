@@ -183,18 +183,18 @@ impl Node {
         }
         let expected_stable_id = existing.as_ref().map(Connection::stable_id);
 
-        if let Err(error) = self
-            .initiate_gossip_inner(conn.clone(), remote, false)
-            .await
-        {
-            conn.close(0u32.into(), b"direct-path-gossip-failed");
-            tracing::debug!(
-                peer = %remote.fmt_short(),
-                error = %error,
-                "Direct path request gossip after reverse dial failed"
-            );
-            return;
-        }
+        let reply = match self.probe_replacement(&conn).await {
+            Ok(reply) => reply,
+            Err(error) => {
+                conn.close(0u32.into(), b"direct-path-gossip-failed");
+                tracing::debug!(
+                    peer = %remote.fmt_short(),
+                    error = %error,
+                    "Direct path request gossip after reverse dial failed"
+                );
+                return;
+            }
+        };
 
         {
             let mut state = self.state.lock().await;
@@ -213,6 +213,14 @@ impl Node {
                 .redial_backoff
                 .connected(remote, std::time::Instant::now());
         }
+        if let Some(existing) = existing.filter(|existing| existing.stable_id() != conn.stable_id())
+        {
+            record_draining_replaced_connection(remote, Some(&existing), &conn);
+            Self::spawn_replaced_connection_drain(remote, existing);
+        }
+        if !self.apply_replacement_reply(&conn, reply).await {
+            return;
+        }
         self.capture_connection_event(ConnectionCaptureEvent {
             event: "peer_connection_opened",
             remote,
@@ -230,11 +238,6 @@ impl Node {
         tokio::spawn(async move {
             node.dispatch_streams(conn_for_dispatch, remote).await;
         });
-        if let Some(existing) = existing.filter(|existing| existing.stable_id() != conn.stable_id())
-        {
-            record_draining_replaced_connection(remote, Some(&existing), &conn);
-            Self::spawn_replaced_connection_drain(remote, existing);
-        }
     }
 }
 

@@ -272,27 +272,6 @@ impl Node {
         Self::connect_direct_rescue_endpoint(peer_id, endpoint, addr).await
     }
 
-    pub(crate) async fn refreshed_connection_completed_gossip(
-        &self,
-        peer_id: EndpointId,
-        conn: &Connection,
-    ) -> bool {
-        let gossip_ok = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.initiate_gossip_inner(conn.clone(), peer_id, false),
-        )
-        .await
-        .map(|result| result.is_ok())
-        .unwrap_or(false);
-        if !gossip_ok {
-            tracing::debug!(
-                "Relay health refresh gossip with {} failed",
-                peer_id.fmt_short()
-            );
-        }
-        gossip_ok
-    }
-
     /// Publish `new_conn` as the tracked connection for `peer_id`, taking
     /// ownership of `rescue_endpoint` if one dialled it.
     ///
@@ -326,7 +305,13 @@ impl Node {
 
         match displaced {
             Ok(displaced) => {
-                state.track_connection(peer_id, new_conn.clone());
+                // The caller closes this immediately on success. Bound its
+                // lifetime even if applying the replacement reply fails.
+                if let Some(previous) = state.track_connection(peer_id, new_conn.clone())
+                    && previous.stable_id() != new_conn.stable_id()
+                {
+                    Self::spawn_replaced_connection_drain(peer_id, previous);
+                }
                 state
                     .redial_backoff
                     .connected(peer_id, std::time::Instant::now());
@@ -1073,25 +1058,41 @@ impl Node {
         }
     }
 
-    async fn validate_and_install_relay_health_replacement(
+    pub(super) async fn validate_and_install_relay_health_replacement(
         &self,
         peer_id: EndpointId,
         existing_id: usize,
         rescue_endpoint: Option<Endpoint>,
         new_conn: Connection,
     ) -> bool {
-        if !self
-            .refreshed_connection_completed_gossip(peer_id, &new_conn)
-            .await
-        {
+        let Ok(Ok(reply)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            self.probe_replacement(&new_conn),
+        )
+        .await
+        else {
+            tracing::debug!(
+                "Relay health refresh gossip with {} failed",
+                peer_id.fmt_short()
+            );
             new_conn.close(0u32.into(), b"relay-health-gossip-failed");
             if let Some(endpoint) = rescue_endpoint {
                 endpoint.close().await;
             }
             return false;
-        }
-        self.install_refreshed_peer_connection(peer_id, existing_id, new_conn, rescue_endpoint)
+        };
+        if !self
+            .install_refreshed_peer_connection(
+                peer_id,
+                existing_id,
+                new_conn.clone(),
+                rescue_endpoint,
+            )
             .await
+        {
+            return false;
+        }
+        self.apply_replacement_reply(&new_conn, reply).await
     }
 
     pub(crate) async fn refresh_peer_connection(

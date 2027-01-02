@@ -290,10 +290,19 @@ impl MembershipState {
         let peers = &self.peers;
         self.retired_connections
             .retain(|_, conn| conn.upgrade().is_some());
-        self.direct_snapshots.retain(|id, _| peers.contains_key(id));
-        self.node_records.retain(|id| peers.contains_key(id));
-        self.cache_affinity_records
-            .retain(|id| peers.contains_key(id));
+        // Resolution precedes the first listing. Keep the sequence and the
+        // records it protects while that connection is still installed.
+        self.direct_snapshots.retain(|id, snapshot| {
+            peers.contains_key(id)
+                || self
+                    .connections
+                    .get(id)
+                    .is_some_and(|conn| conn.stable_id() == snapshot.connection_id)
+        });
+        let keep =
+            |id: &EndpointId| peers.contains_key(id) || self.direct_snapshots.contains_key(id);
+        self.node_records.retain(keep);
+        self.cache_affinity_records.retain(keep);
         expired
     }
 }

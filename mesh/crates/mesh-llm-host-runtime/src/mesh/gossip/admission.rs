@@ -19,7 +19,7 @@ use tokio::sync::OwnedSemaphorePermit;
 /// validated, so a duplicate self-entry could be admitted without re-running the direct
 /// mesh requirements. Rejecting duplicates up front keeps the validated entry and the
 /// applied entry the same object.
-fn direct_announcement(
+pub(super) fn direct_announcement(
     announcements: &[(EndpointAddr, PeerAnnouncement)],
     remote: EndpointId,
 ) -> Result<&PeerAnnouncement> {
