@@ -326,6 +326,48 @@ pub(crate) async fn wait_for_shutdown_signal() -> &'static str {
     }
 }
 
+/// Stop the node as a termination signal does. A console quit is also a runtime
+/// command, but no command is read while a load waits.
+pub(crate) fn request_shutdown(source: &'static str) {
+    if let Some(delivery) = DELIVERY.get() {
+        delivery.sender.send_replace(Some(source));
+    }
+}
+
+tokio::task_local! {
+    static WAITED_FOR_BY_NODE: watch::Sender<bool>;
+}
+
+/// Runs work that the node itself waits for, which [`node_stopping`] may then end.
+/// A signal stays delivered for the life of the process, and an application that
+/// embeds the node may go on after it: its own downloads must not end.
+pub(crate) async fn waited_for_by_node<T>(
+    shutdown: watch::Sender<bool>,
+    future: impl Future<Output = T>,
+) -> T {
+    WAITED_FOR_BY_NODE.scope(shutdown, Box::pin(future)).await
+}
+
+/// Observe fail-fast startup, process signals and embedded cancellation.
+/// Only work awaited by the node observes its signals. This never installs
+/// a handler or interrupts an unrelated download in the embedding application.
+pub(crate) async fn node_stopping() {
+    let Ok(mut stopping) = WAITED_FOR_BY_NODE.try_with(watch::Sender::subscribe) else {
+        return crate::sdk::embedded_shutdown::cancelled().await;
+    };
+    let signal = async {
+        match DELIVERY.get() {
+            Some(delivery) => delivery.wait().await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = stopping.wait_for(|stop| *stop) => {}
+        _ = signal => {}
+        () = crate::sdk::embedded_shutdown::cancelled() => {}
+    }
+}
+
 /// Keep observing a late forwarder while the ctrl-c fallback is available.
 async fn wait_for_pending_delivery_or_fallback(delivery: &ShutdownDelivery) -> &'static str {
     wait_for_pending_delivery_or(delivery, async {

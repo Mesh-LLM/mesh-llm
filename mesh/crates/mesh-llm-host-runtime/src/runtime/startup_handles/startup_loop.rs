@@ -4,6 +4,8 @@ use crate::runtime::model_lifecycle::LoadOperation;
 
 pub(in crate::runtime) struct StartupLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
+    pub(super) stop_rx: &'a tokio::sync::watch::Receiver<bool>,
+    pub(super) shutdown_rx: tokio::sync::watch::Receiver<bool>,
     pub(super) config: &'a plugin::MeshConfig,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
     pub(super) model_path: &'a PathBuf,
@@ -145,6 +147,7 @@ pub(in crate::runtime) struct StartupLaunchRuntimeContext<'a> {
     pub(super) skippy_telemetry: &'a skippy::SkippyTelemetryOptions,
     pub(super) survey_telemetry: &'a survey::SurveyTelemetry,
     pub(super) console_state: Option<&'a api::MeshApi>,
+    pub(super) shutdown_rx: tokio::sync::watch::Receiver<bool>,
     pub(super) startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
     pub(super) stop_rx: &'a mut tokio::sync::watch::Receiver<bool>,
     pub(super) local_capacity: u64,
@@ -173,7 +176,7 @@ pub(in crate::runtime) fn startup_fallback_survey_spec<'a>(
     }
 }
 
-pub(in crate::runtime) async fn startup_handle_fallback_failure(
+fn startup_handle_fallback_failure(
     ctx: &StartupLoopContext<'_>,
     event: &local::SplitCoordinatorLocalFallbackEvent,
     model_name: &str,
@@ -188,7 +191,7 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
     );
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
-            "Split runtime topology '{}' lost required stage peer(s); local fallback failed, withdrawing model '{}' and waiting for peers to relaunch",
+            "Split runtime topology '{}' lost required stage peers and local fallback failed for model '{}'. Waiting for peers to relaunch",
             event.topology_id, model_name
         ),
         context: Some(format!(
@@ -196,8 +199,6 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
             event.reason, event.generation, unavailable_stage_nodes
         )),
     });
-    // The split's handle is gone, so the shared teardown skips these.
-    startup_remove_runtime_instance_artifacts(ctx, model_name).await;
     StartupLoopControl::RelaunchSplit
 }
 
@@ -208,8 +209,6 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     local_capacity: u64,
     model_bytes: u64,
 ) -> StartupLoopControl {
-    let unavailable_stage_nodes =
-        startup_split_unavailable_stage_nodes(&event.unavailable_stage_nodes);
     let old_loaded_name = state.loaded_name.clone();
     let withdrew_topology = ctx
         .node
@@ -236,7 +235,46 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     if let Some(cleanup) = state.split_cleanup.take() {
         stop_split_generation_cleanup(ctx.node, cleanup, event.generation.saturating_add(1)).await;
     }
+    startup_load_unsplit(
+        ctx,
+        state,
+        event,
+        withdrew_topology,
+        old_port,
+        local_capacity,
+        model_bytes,
+    )
+    .await
+}
 
+/// Loads the model on this node alone, after its split was torn down.
+pub(super) async fn startup_load_unsplit(
+    ctx: &StartupLoopContext<'_>,
+    state: &mut StartupLoopState,
+    event: local::SplitCoordinatorLocalFallbackEvent,
+    withdrew_topology: bool,
+    old_port: u16,
+    local_capacity: u64,
+    model_bytes: u64,
+) -> StartupLoopControl {
+    let unavailable_stage_nodes =
+        startup_split_unavailable_stage_nodes(&event.unavailable_stage_nodes);
+    let old_loaded_name = state.loaded_name.clone();
+    // Withdraw the stopped split before waiting for the companion. A successful
+    // local load registers its own instance.
+    startup_remove_runtime_instance_artifacts(ctx, &old_loaded_name).await;
+    if skippy::fetch_configured_draft(
+        ctx.config,
+        ctx.config_model_id,
+        ctx.model_path,
+        startup_model_stopping(ctx.stop_rx, &ctx.shutdown_rx),
+    )
+    .await
+    .is_err()
+    {
+        let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+        return StartupLoopControl::Break;
+    }
     let launch_started = Instant::now();
     let reservation = match reserve_runtime_capacity_for_model(
         ctx.runtime_capacity_ledger,
@@ -262,8 +300,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
                 launch_started,
                 &err,
                 &unavailable_stage_nodes,
-            )
-            .await;
+            );
             let _ = event.ack.send(SplitCoordinatorAck::Failed);
             return result;
         }
@@ -320,8 +357,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
                 launch_started,
                 &err,
                 &unavailable_stage_nodes,
-            )
-            .await;
+            );
             let _ = event.ack.send(SplitCoordinatorAck::Failed);
             return result;
         }
@@ -656,6 +692,10 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         .await;
         return_retry.relaunch_settled();
         let Some((launch_handles, launch_started)) = launched else {
+            // A cancelled sibling should neither retry nor report another terminal failure.
+            if *params.startup_ready_reporter.shutdown_requested.borrow() {
+                return;
+            }
             if let Some(pending) = pending_return.take() {
                 let Some(pending) = pending
                     .wait_to_retry(&params.model_name, &mut stop_rx)
@@ -671,7 +711,9 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             if let Some(load_op) = load_op.take() {
                 load_op.load_failed(&params.model_ref);
             }
-            record_startup_task_failure(&params, "model launch failed", load_started).await;
+            if !*stop_rx.borrow() {
+                record_startup_task_failure(&params, "model launch failed", load_started).await;
+            }
             return;
         };
         let StartupLaunchHandles {
@@ -872,6 +914,7 @@ async fn launch_startup_local_model_task(
         skippy_telemetry: &params.skippy_telemetry,
         survey_telemetry: &params.survey_telemetry,
         console_state: params.console_state.as_ref(),
+        shutdown_rx: params.startup_ready_reporter.shutdown_requested.subscribe(),
         startup_load_gate: &params.startup_load_gate,
         stop_rx,
         local_capacity: prepared.local_capacity,
@@ -891,6 +934,8 @@ fn startup_loop_context<'a>(
 ) -> StartupLoopContext<'a> {
     StartupLoopContext {
         node: &params.node,
+        stop_rx: &params.stop_rx,
+        shutdown_rx: params.startup_ready_reporter.shutdown_requested.subscribe(),
         config: &params.config,
         target_tx: &params.target_tx,
         model_path: &params.model_path,

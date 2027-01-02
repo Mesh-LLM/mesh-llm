@@ -6,6 +6,12 @@ use skippy_model_hf::store::usage;
 pub use skippy_model_hf::store::usage::{ModelCleanupPlan, ModelCleanupResult, ModelUsageRecord};
 
 fn cache_root() -> PathBuf {
+    // On Windows the platform cache ignores HOME and XDG_CACHE_HOME.
+    #[cfg(test)]
+    if let Some(root) = std::env::var_os("MESH_LLM_TEST_USAGE_ROOT") {
+        return root.into();
+    }
+
     crate::models::local::mesh_llm_cache_dir()
 }
 

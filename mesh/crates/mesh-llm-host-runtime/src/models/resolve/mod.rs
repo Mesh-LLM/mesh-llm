@@ -436,6 +436,7 @@ async fn resolve_model_spec_inner(
 }
 
 mod downloaded_path;
+mod mtp_companions;
 pub(crate) mod source_chain;
 pub use source_chain::read_repo_range_via_plugin;
 #[cfg(test)]
@@ -443,9 +444,10 @@ mod direct_uri_cache_tests;
 #[cfg(test)]
 mod source_chain_review_tests;
 #[cfg(test)]
-mod source_chain_tests;
+pub(crate) mod source_chain_tests;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
+use mtp_companions::is_companion_of_a_sibling;
 
 fn record_resolved_model_usage(path: &Path, model_ref: Option<&str>) {
     if let Err(err) = track_model_usage(path, None, model_ref, Some("resolve")) {
@@ -900,7 +902,7 @@ fn collect_show_gguf_variants_from_siblings(
             if !lower.ends_with(".gguf") {
                 return None;
             }
-            if is_known_gguf_sidecar(file) {
+            if is_known_gguf_sidecar(file) || is_companion_of_a_sibling(file, siblings) {
                 return None;
             }
             if split_gguf_shard_info(file).is_some() && !is_split_gguf_first_shard(file) {
@@ -1032,7 +1034,7 @@ async fn select_default_hf_file_fit_aware(
         if !lower.ends_with(".gguf") {
             continue;
         }
-        if is_known_gguf_sidecar(file) {
+        if is_known_gguf_sidecar(file) || is_companion_of_a_sibling(file, siblings) {
             continue;
         }
         if lower.contains("-000") && !lower.contains("-00001-of-") {

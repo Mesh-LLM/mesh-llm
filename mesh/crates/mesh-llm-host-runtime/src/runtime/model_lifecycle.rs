@@ -48,12 +48,16 @@ pub(super) fn runtime_model_audit_context(
     }
 }
 
+#[cfg(test)]
+mod configured_draft_tests;
 mod configured_load;
 pub(super) mod configured_row;
 mod events;
 mod load;
 pub(crate) mod reconciliation;
 mod unload;
+#[cfg(test)]
+mod unload_tests;
 
 #[cfg(feature = "dynamic-native-runtime")]
 pub(super) use events::native_load_observation;
@@ -156,6 +160,21 @@ pub(super) fn run_auto_record_model_target_manual_unload(
             response_profile,
             now_secs,
             &ctx.model_target_reconciliation_policy,
+        );
+    }
+    // A stopped or aborted startup task may never send a load-finished event.
+    // Answer its waiters once, under the declared name even for an instance
+    // unload, without putting the model on failure cooldown.
+    if let Some(candidate) = resolved_unload
+        && candidate.owner == RuntimeUnloadOwner::Managed
+    {
+        ctx.model_target_reconciliation_state.notify_load_failure(
+            &candidate.model_name,
+            &candidate.profile,
+            &anyhow::anyhow!(
+                "model '{}' was unloaded during startup",
+                candidate.model_name
+            ),
         );
     }
 }

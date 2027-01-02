@@ -1,8 +1,15 @@
+use std::path::Path;
+
 use anyhow::{Result, ensure};
 
 use super::local::{LocalOpenAiModelStartSpec, LocalRuntimeModelHandle};
 use super::{local_clef, local_laya};
-use crate::models::gguf::GgufCompactMeta;
+use crate::models::gguf::{GgufCompactMeta, scan_gguf_compact_meta};
+
+/// Whether the GGUF at `path` is a decision model.
+pub(crate) fn is_decision_model(path: &Path) -> bool {
+    scan_gguf_compact_meta(path).is_some_and(|meta| LocalDecision::from_metadata(&meta).is_some())
+}
 
 pub(super) enum LocalDecision<'a> {
     Clef(&'a GgufCompactMeta),

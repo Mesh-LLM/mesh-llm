@@ -41,6 +41,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod configured_draft_tests;
 mod return_to_split;
 mod stage_release;
 mod startup_loop;
@@ -167,6 +169,8 @@ where
     cpu_onnx_capacity_bytes: u64,
     model_bytes: u64,
     startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
+    stop_rx: &'a tokio::sync::watch::Receiver<bool>,
+    shutdown_rx: &'a tokio::sync::watch::Receiver<bool>,
     launch_failure: StartupLaunchFailureContext<'a>,
     make_survey_spec: F,
     model_ref: &'a str,
@@ -415,6 +419,20 @@ where
     }
 }
 
+// A spawned startup task cannot inherit the control loop's task-local shutdown.
+// A sibling may fail fast before teardown sends this model its individual stop.
+async fn startup_model_stopping(
+    stop_rx: &tokio::sync::watch::Receiver<bool>,
+    shutdown_rx: &tokio::sync::watch::Receiver<bool>,
+) {
+    let mut stop = stop_rx.clone();
+    let mut shutdown = shutdown_rx.clone();
+    tokio::select! {
+        _ = stop.wait_for(|stop| *stop) => {}
+        _ = shutdown.wait_for(|shutdown| *shutdown) => {}
+    }
+}
+
 async fn wait_for_split_retry(
     peer_rx: &mut tokio::sync::watch::Receiver<usize>,
     stop_rx: &mut tokio::sync::watch::Receiver<bool>,
@@ -482,6 +500,8 @@ where
         cpu_onnx_capacity_bytes,
         model_bytes,
         startup_load_gate,
+        stop_rx,
+        shutdown_rx,
         launch_failure,
         make_survey_spec,
         model_ref,
@@ -492,7 +512,20 @@ where
         survey_telemetry,
     } = launch_failure;
 
-    let startup_load_guard = startup_load_gate.lock().await;
+    // Both direct starts and local retries need the draft before taking the load gate.
+    skippy::fetch_configured_draft(
+        make_start_spec.mesh_config,
+        make_start_spec.config_model_id,
+        make_start_spec.model_path,
+        startup_model_stopping(stop_rx, shutdown_rx),
+    )
+    .await
+    .ok()?;
+    let startup_load_guard = tokio::select! {
+        biased;
+        () = startup_model_stopping(stop_rx, shutdown_rx) => return None,
+        guard = startup_load_gate.lock() => guard,
+    };
     let launch_started = Instant::now();
     let reservation = match reserve_runtime_capacity_for_model(
         runtime_capacity_ledger,
@@ -604,7 +637,9 @@ pub(super) async fn startup_remove_runtime_instance_artifacts(
     remove_dashboard_process(ctx.dashboard_processes, ctx.instance_id).await;
     if let Some(cs) = ctx.console_state {
         cs.remove_local_process(ctx.instance_id).await;
-        cs.update(false, false).await;
+        if ctx.runtime_instance_registry.lock().await.is_empty() {
+            cs.update(false, false).await;
+        }
     }
 }
 
@@ -997,6 +1032,7 @@ pub(super) async fn startup_launch_runtime(
         skippy_telemetry,
         survey_telemetry,
         console_state,
+        shutdown_rx,
         startup_load_gate,
         stop_rx,
         local_capacity,
@@ -1047,6 +1083,7 @@ pub(super) async fn startup_launch_runtime(
         backend: None,
         context_length: ctx_size.map(u64::from),
     };
+    let local_stop = stop_rx.clone();
     let start_local_once = || {
         startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
             make_start_spec: make_start_spec(),
@@ -1062,6 +1099,8 @@ pub(super) async fn startup_launch_runtime(
             cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
             model_bytes,
             startup_load_gate,
+            stop_rx: &local_stop,
+            shutdown_rx: &shutdown_rx,
             launch_failure: StartupLaunchFailureContext {
                 target_tx,
                 console_state,
@@ -1201,7 +1240,7 @@ pub(super) fn update_startup_target(
 pub(super) struct StartupReadyReporter {
     pub(super) ready_by_model: Arc<Mutex<Vec<Option<String>>>>,
     pub(super) emitted: Arc<AtomicBool>,
-    pub(super) shutdown_requested: Arc<AtomicBool>,
+    pub(super) shutdown_requested: tokio::sync::watch::Sender<bool>,
     startup_failure_policy: mesh_llm_config::StartupFailurePolicy,
     terminal_failures: Arc<Mutex<Vec<String>>>,
     pub(super) api_url: String,
@@ -1247,7 +1286,7 @@ impl StartupReadyReporter {
         Self {
             ready_by_model: Arc::new(Mutex::new(ready_by_model)),
             emitted: Arc::new(AtomicBool::new(false)),
-            shutdown_requested: Arc::new(AtomicBool::new(false)),
+            shutdown_requested: tokio::sync::watch::Sender::new(false),
             startup_failure_policy,
             terminal_failures: Arc::new(Mutex::new(Vec::new())),
             api_url,
@@ -1274,7 +1313,15 @@ impl StartupReadyReporter {
             }
             failures.push(failure);
         }
-        self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast
+        drop(failures);
+        let fail_fast =
+            self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast;
+        if fail_fast {
+            // The control loop may be waiting on a download and unable to
+            // read the shutdown command until the download is cancelled.
+            self.mark_shutdown_requested();
+        }
+        fail_fast
     }
 
     pub(super) fn fail_fast_summary(&self) -> Option<String> {
@@ -1306,7 +1353,7 @@ impl StartupReadyReporter {
     }
 
     pub(super) fn mark_shutdown_requested(&self) {
-        self.shutdown_requested.store(true, Ordering::SeqCst);
+        self.shutdown_requested.send_replace(true);
     }
 
     pub(super) fn mark_ready_and_build_event(
@@ -1326,7 +1373,7 @@ impl StartupReadyReporter {
             (ready_by_model.len(), ready_by_model[0].as_ref()?.clone())
         };
 
-        if self.shutdown_requested.load(Ordering::SeqCst) {
+        if *self.shutdown_requested.borrow() {
             return None;
         };
 
@@ -1393,6 +1440,7 @@ mod startup_failure_policy_tests {
         let reporter = reporter(StartupFailurePolicy::BestEffort);
         assert!(!reporter.record_terminal_failure("model-a", "launch failed"));
         assert_eq!(reporter.fail_fast_summary(), None);
+        assert!(!*reporter.shutdown_requested.borrow());
     }
 
     #[test]

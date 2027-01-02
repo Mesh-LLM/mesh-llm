@@ -2,6 +2,7 @@ mod dflash;
 mod dflash_block;
 mod dflash_catalog;
 mod dflash_index;
+mod draft_source;
 mod request_defaults;
 mod resolution;
 mod speculative;
@@ -49,11 +50,12 @@ pub use dflash_catalog::{
 pub use dflash_index::{
     DFLASH_PAIRING_INDEX_REPO, DFLASH_PAIRING_INDEX_SHA256, DFlashPairingIndexPin,
 };
+pub use draft_source::missing_draft_source;
 #[cfg(test)]
 pub(crate) use resolution::resolve_skippy_config;
 pub use resolution::{
     resolve_embedded_request_defaults, resolve_skippy_config_for_selector,
-    resolve_skippy_config_for_selector_with_publisher_defaults,
+    resolve_split_skippy_config,
 };
 pub use support::effective_safety_margin_bytes;
 pub use types::{ResolvedEmbeddedOpenAiArgs, ResolvedSkippyConfig, SkippyConfigResolveRequest};

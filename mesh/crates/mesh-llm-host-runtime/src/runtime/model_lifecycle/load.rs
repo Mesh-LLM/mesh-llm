@@ -1,3 +1,4 @@
+use super::unload::unregister_local_source_policy_if_unused;
 use super::*;
 use crate::inference::skippy;
 use crate::runtime::startup_models::chosen_cache_types;
@@ -319,11 +320,7 @@ async fn resolve_runtime_model_source(
                 load_started,
             )
             .inspect_err(|_| {
-                super::unload::unregister_local_source_policy_if_unused(
-                    ctx,
-                    &runtime_model_name,
-                    request.profile,
-                );
+                unregister_local_source_policy_if_unused(ctx, &runtime_model_name, request.profile);
             })?,
         ),
         None => None,
@@ -574,11 +571,7 @@ async fn reserve_audited_runtime_capacity(
     ) {
         Ok(reservation) => Ok(reservation),
         Err(error) => {
-            super::unload::unregister_local_source_policy_if_unused(
-                ctx,
-                runtime_model_name,
-                profile,
-            );
+            unregister_local_source_policy_if_unused(ctx, runtime_model_name, profile);
             Err(error)
         }
     }
@@ -674,7 +667,7 @@ async fn size_runtime_load_admission(
     requested_model: &str,
     context: Option<u32>,
     prepared: &PreparedLoadSizing<'_>,
-    local_only: bool,
+    local_config: Option<(&plugin::MeshConfig, Option<&str>)>,
     expected: Option<&super::reconciliation::SourceVersion>,
 ) -> Result<RuntimeLoadAdmission> {
     let source_version = super::reconciliation::SourceVersion::read(path);
@@ -685,8 +678,9 @@ async fn size_runtime_load_admission(
         );
     }
     let sizing = plan_runtime_model_sizing(path, requested_model).await;
-    if local_only {
+    if let Some((config, selector)) = local_config {
         super::reconciliation::check_local_metadata(path, &sizing)?;
+        skippy::check_local_draft(config, selector, path)?;
     }
     let sizing = sizing.with_clef_context(context)?;
     let device_override = resolve_runtime_device_override(
@@ -771,6 +765,46 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     profile: String,
     options: RuntimeLoadOptions<'_>,
 ) -> Result<api::RuntimeLoadResponse> {
+    anyhow::ensure!(
+        !options.local_only || !spec.contains('#'),
+        "local replacement path contains a profile delimiter"
+    );
+    let (spec, config_model_id, profile) =
+        normalize_runtime_model_request_for_config(config, config_model_id, spec, profile)?;
+    ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
+    load_runtime_model(ctx, config, spec, config_model_id, profile, options).await
+}
+
+async fn fetch_runtime_draft(
+    config: &plugin::MeshConfig,
+    selector: Option<&str>,
+    path: &Path,
+    model: &str,
+    instance: &str,
+    started: Instant,
+) -> Result<()> {
+    let result = skippy::fetch_configured_draft(
+        config,
+        selector,
+        path,
+        crate::runtime::shutdown_signal::node_stopping(),
+    )
+    .await;
+    audit_runtime_model_load_result(
+        result,
+        runtime_model_audit_context(Some(model), instance),
+        started,
+    )
+}
+
+pub(super) async fn load_runtime_model(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
+    spec: String,
+    config_model_id: Option<String>,
+    profile: String,
+    options: RuntimeLoadOptions<'_>,
+) -> Result<api::RuntimeLoadResponse> {
     let RuntimeLoadOptions {
         native_residency,
         sizing: requested,
@@ -778,13 +812,6 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         restore,
         replacement,
     } = options;
-    anyhow::ensure!(
-        !local_only || !spec.contains('#'),
-        "local replacement path contains a profile delimiter"
-    );
-    let (spec, config_model_id, profile) =
-        normalize_runtime_model_request_for_config(config, config_model_id, spec, profile)?;
-    ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
     let load_started = Instant::now();
     let instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
     // Reservation acquired before any load work begins, per plan task 9. A
@@ -826,12 +853,15 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     load_op.resolution_completed(&runtime_model_name);
     let (ctx_size_override, parallel_override) =
         resolve_runtime_load_sizing(ctx, config, requested, model_overrides);
+    let config_selector = config_model_id
+        .as_deref()
+        .or_else(|| model_overrides.map(|model| model.model.as_str()));
     let preflight = size_runtime_load_admission(
         &model_path,
         &spec,
         ctx_size_override,
         &hardware,
-        local_only,
+        local_only.then_some((config, config_selector)),
         restore.map(|(_, sources)| &sources.model),
     )
     .await;
@@ -841,7 +871,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         load_started,
     )
     .inspect_err(|_| {
-        super::unload::unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
+        unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
     })?;
     // Publish the resolved policy before advertising the serving assignment.
     skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
@@ -869,6 +899,21 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     )
     .await?;
     load_op.capacity_changed(&runtime_model_name);
+    // Reconciliation and rollback must only use verified local sources.
+    if !local_only {
+        fetch_runtime_draft(
+            config,
+            config_selector,
+            &model_path,
+            &runtime_model_name,
+            &instance_id,
+            load_started,
+        )
+        .await
+        .inspect_err(|_| {
+            unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
+        })?;
+    }
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
     let (cache_k, cache_v) = chosen_cache_types(model_overrides, config.defaults.as_ref());
@@ -876,9 +921,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
             mesh_config: config,
-            config_model_id: config_model_id
-                .as_deref()
-                .or_else(|| model_overrides.map(|model| model.model.as_str())),
+            config_model_id: config_selector,
             runtime_profile: &profile,
             model_path: &model_path,
             preindexed_split_package: hardware
@@ -923,11 +966,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         Ok(result) => result,
         Err(err) => {
             drop(capacity_reservation);
-            super::unload::unregister_local_source_policy_if_unused(
-                ctx,
-                &runtime_model_name,
-                &profile,
-            );
+            unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
             record_runtime_model_launch_failure_survey(
                 ctx,
                 &err,

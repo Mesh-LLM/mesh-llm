@@ -15,7 +15,7 @@
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
 
-use super::{LocalOpenAiModelStartSpec, load_direct_skippy_model_with_dflash_fallback};
+use super::{LocalOpenAiModelStartSpec, load_direct_skippy_model_with_draft_fallback};
 use crate::inference::skippy;
 use crate::runtime::context_planning::{
     RuntimeResourcePlan, RuntimeResourcePlanBreakdown, RuntimeResourcePlanInput,
@@ -36,7 +36,7 @@ pub(super) async fn load_direct_skippy_model_with_lane_fallback(
     model_name: &str,
     progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
 ) -> Result<skippy::SkippyModelHandle> {
-    let error = match load_direct_skippy_model_with_dflash_fallback(
+    let error = match load_direct_skippy_model_with_draft_fallback(
         spec,
         resolved,
         model_name,
@@ -59,8 +59,7 @@ pub(super) async fn load_direct_skippy_model_with_lane_fallback(
     });
     resolved.throughput.parallel = 1;
     use_one_lane(plan);
-    load_direct_skippy_model_with_dflash_fallback(spec, resolved, model_name, progress_ingress)
-        .await
+    load_direct_skippy_model_with_draft_fallback(spec, resolved, model_name, progress_ingress).await
 }
 
 /// A context creation failure on more than one lane that the planner chose,

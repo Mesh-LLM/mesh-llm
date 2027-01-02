@@ -6,7 +6,7 @@ use serde_json::Value;
 use skippy_model_artifact::{
     ModelFormat, ResolvedModelArtifact, parse_hf_resolve_url_parts, resolve_model_artifact_ref,
 };
-use skippy_model_hf::HfModelRepository;
+use skippy_model_hf::{HfModelRepository, store::is_cached_mtp_companion};
 use skippy_model_ref::{
     format_model_ref, normalize_gguf_distribution_id, quant_selector_from_gguf_file,
 };
@@ -135,6 +135,14 @@ pub fn default_huggingface_cache_dir() -> PathBuf {
 }
 
 pub fn scan_installed_models(cache_dir: impl AsRef<Path>) -> Vec<InstalledModel> {
+    let mut models = scan_installed_files(cache_dir);
+    models.retain(|model| !is_cached_mtp_companion(&model.path));
+    models
+}
+
+/// The installed models and the MTP companions cached for them, which have
+/// references of their own but can't be served.
+fn scan_installed_files(cache_dir: impl AsRef<Path>) -> Vec<InstalledModel> {
     let cache_dir = cache_dir.as_ref();
     let mut models = Vec::new();
     if cache_dir.exists() {
@@ -227,7 +235,7 @@ pub async fn show_model(
     cache_dir: impl AsRef<Path>,
 ) -> Result<ModelDetails> {
     let input = model_ref.as_ref().trim();
-    if let Some(installed) = scan_installed_models(cache_dir.as_ref())
+    if let Some(installed) = scan_installed_files(cache_dir.as_ref())
         .into_iter()
         .find(|model| model.model_ref == input)
     {
@@ -317,7 +325,7 @@ pub async fn delete_model(
 ) -> Result<DeleteModelResult> {
     let cache_dir = cache_dir.as_ref();
     let input = model_ref.as_ref();
-    let installed = scan_installed_models(cache_dir);
+    let installed = scan_installed_files(cache_dir);
     let matches = installed
         .into_iter()
         .filter(|model| model.model_ref == input)
@@ -333,7 +341,7 @@ pub async fn delete_model(
 
 pub fn cleanup_models(cache_dir: impl AsRef<Path>, policy: CleanupPolicy) -> Result<CleanupResult> {
     let cache_dir = cache_dir.as_ref();
-    let installed = scan_installed_models(cache_dir);
+    let installed = scan_installed_files(cache_dir);
     if !policy.remove_all {
         return Ok(CleanupResult {
             skipped_paths: installed.into_iter().map(|model| model.path).collect(),
@@ -538,7 +546,9 @@ fn model_ref_for_path(root: &Path, path: &Path) -> Option<String> {
         return Some(format_model_ref(&repo_id, None, None));
     }
 
+    // A quantization names the model, never the companion published beside it.
     let selector = quant_selector_from_gguf_file(&relative_file)
+        .filter(|_| !is_cached_mtp_companion(path))
         .or_else(|| normalize_gguf_distribution_id(&relative_file));
     Some(format_model_ref(&repo_id, None, selector.as_deref()))
 }
@@ -794,6 +804,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(temp);
     }
 
+    /// The header of a layer package's MTP layer is that of an MTP companion.
+    #[test]
+    fn the_mtp_layer_of_a_layer_package_is_listed() {
+        let string = |value: &str| [&(value.len() as u64).to_le_bytes(), value.as_bytes()].concat();
+        let mut header = [b"GGUF".to_vec(), 3u32.to_le_bytes().to_vec()].concat();
+        header.extend([1u64, 3].map(u64::to_le_bytes).concat());
+        header.extend([string("general.architecture"), 8u32.to_le_bytes().to_vec()].concat());
+        header.extend(string("llama"));
+        for (key, value) in [("block_count", 25u32), ("nextn_predict_layers", 1)] {
+            header.extend(string(&format!("llama.{key}")));
+            header.extend([4, value].map(u32::to_le_bytes).concat());
+        }
+        header.extend(string("blk.24.nextn.eh_proj.weight"));
+        header.extend(1u32.to_le_bytes());
+        header.extend([1u64.to_le_bytes().to_vec(), vec![0; 12]].concat());
+        let temp = unique_temp_dir("mesh-llm-node-mtp-layer");
+        let write = |repo: &str, file: &str| {
+            let path = temp.join(repo).join("snapshots/abc").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &header).unwrap();
+            path
+        };
+        let layer = write("models--org--repo-layers", "layers/layer-024.gguf");
+        write("models--org--repo-GGUF", "heads.gguf");
+
+        let installed = scan_installed_models(&temp);
+
+        assert_eq!(installed.len(), 1, "{installed:?}");
+        assert_eq!(installed[0].model_ref, "org/repo-layers");
+        assert_eq!(installed[0].path, layer);
+
+        let _ = std::fs::remove_dir_all(temp);
+    }
+
     #[test]
     fn recommended_models_include_capabilities() {
         let recommended = recommended_models();
@@ -921,6 +965,43 @@ mod tests {
         assert_eq!(result.deleted_paths, vec![expected_model]);
         assert_eq!(result.reclaimed_bytes, 4);
         assert!(!model.exists());
+
+        let _ = std::fs::remove_dir_all(temp);
+    }
+
+    #[tokio::test]
+    async fn a_model_and_its_mtp_companion_are_deleted_one_by_one() {
+        let temp = unique_temp_dir("mesh-llm-node-delete-companion");
+        let snapshots = temp.join("models--org--repo-GGUF").join("snapshots");
+        for revision in ["abc", "def"] {
+            std::fs::create_dir_all(snapshots.join(revision)).unwrap();
+            for file in ["Repo-Q4_K_M.gguf", "mtp-Repo-Q4_K_M.gguf"] {
+                std::fs::write(snapshots.join(revision).join(file), b"gguf").unwrap();
+            }
+        }
+        let installed = |cache: &Path| {
+            scan_installed_models(cache)
+                .into_iter()
+                .map(|model| model.model_ref)
+                .collect::<Vec<_>>()
+        };
+        let model = "org/repo-GGUF:Q4_K_M";
+        let companion = "org/repo-GGUF:mtp-Repo-Q4_K_M";
+        assert_eq!(installed(&temp), [model; 2], "a companion is no model");
+        assert!(show_model(companion, &temp).await.unwrap().installed);
+
+        for (reference, file) in [
+            (model, "Repo-Q4_K_M.gguf"),
+            (companion, "mtp-Repo-Q4_K_M.gguf"),
+        ] {
+            let result = delete_model(reference, &temp, DeleteModelOptions::default())
+                .await
+                .unwrap();
+            assert_eq!(result.deleted_paths.len(), 2, "{reference}");
+            for path in result.deleted_paths {
+                assert!(path.ends_with(file), "{reference}: {}", path.display());
+            }
+        }
 
         let _ = std::fs::remove_dir_all(temp);
     }

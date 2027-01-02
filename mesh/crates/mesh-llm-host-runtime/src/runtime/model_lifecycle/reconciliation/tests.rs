@@ -156,6 +156,65 @@ mod synthetic {
     }
 
     #[tokio::test]
+    #[serial_test::serial(runtime_event_engine_state, sim_runtime_env)]
+    async fn a_missing_companion_keeps_the_healthy_instance_serving() {
+        // Match the configured draft tests: take the event lock before the
+        // test Hub's global cache and download policy lock.
+        #[serial_test::serial]
+        async fn check_replacement() {
+            use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config};
+            use crate::runtime::capacity::{RuntimeCapacityPool, RuntimeCapacityRequest};
+            let hub = Hub::start(None).await;
+            let config = companion_config("mtp", "mtp-required-BF16.gguf");
+            Box::pin(with_serving_model("first", async |ctx, _, first| {
+                // Fill the rest of the node. Asking for capacity before checking the
+                // companion would evict the instance that is answering requests.
+                let capacity = ctx.node.local_runtime_capacity_bytes();
+                let used = ctx
+                    .runtime_capacity_ledger
+                    .used_bytes(&RuntimeCapacityPool::Node);
+                let _busy = ctx
+                    .runtime_capacity_ledger
+                    .reserve(RuntimeCapacityRequest {
+                        instance_id: "busy".into(),
+                        model_name: "busy".into(),
+                        pool: RuntimeCapacityPool::Node,
+                        capacity_bytes: capacity,
+                        required_bytes: capacity - used,
+                    })
+                    .unwrap();
+                // Exercise the replacement itself even on builders without an installed
+                // native runtime, where run_auto_load_runtime_model exits before admission.
+                let mut replacement = replacing_stable(ctx);
+                let options = RuntimeLoadOptions {
+                    local_only: true,
+                    replacement: Some(&mut replacement),
+                    ..Default::default()
+                };
+                let result = crate::runtime::model_lifecycle::load::load_runtime_model(
+                    ctx,
+                    &config,
+                    hub.write_target().display().to_string(),
+                    Some(MODEL.into()),
+                    String::new(),
+                    options,
+                )
+                .await;
+                replacement.finish(ctx, &config, &result).await.unwrap();
+                let error = result.unwrap_err();
+                assert!(
+                    error.to_string().contains("mtp-required-BF16.gguf"),
+                    "{error:#}"
+                );
+                assert!(hub.requests().is_empty(), "{error:#}");
+                assert_serving(ctx, "stable", &first.instance_id).await;
+            }))
+            .await;
+        }
+        check_replacement().await;
+    }
+
+    #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
     async fn rejected_recovery_does_not_publish_a_descriptor() {
         with_serving_model("first", async |ctx, config, first| {

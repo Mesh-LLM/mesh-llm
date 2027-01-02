@@ -145,6 +145,8 @@ pub struct ResolvedSpeculativeConfig {
     pub native_mtp_enabled: bool,
     pub mode: String,
     pub draft_model_path: Option<PathBuf>,
+    /// The MTP companion that this load leaves out, and why.
+    pub ignored_companion: Option<(PathBuf, String)>,
     pub pairing_fault: String,
     pub draft_max_tokens: u32,
     /// Whether the configuration set `draft_max_tokens`. An unset cap takes
