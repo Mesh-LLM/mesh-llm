@@ -7,7 +7,10 @@ use tokio::sync::{
     Mutex, OwnedMutexGuard, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, mpsc, watch,
 };
 
+mod exclusive_gpu_warning;
 pub(in crate::runtime) mod sources;
+
+pub(in crate::runtime) use exclusive_gpu_warning::warn_exclusive_gpu_handoff;
 
 use super::model_reconciliation::ModelLoadFailure;
 use super::{IntentSource, ModelIntent, UnloadOptions, UnloadTarget};

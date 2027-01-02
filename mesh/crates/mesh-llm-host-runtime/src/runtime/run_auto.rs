@@ -1533,6 +1533,11 @@ async fn prepare_run_auto_startup_state(
     plugin::check_approval_names(config, &[], &[])?;
     let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
     plugin::warn_about_missing_plugins(config, &resolved_plugins);
+    super::native_model_lifecycle::warn_exclusive_gpu_handoff(
+        config,
+        resolve_effective_mode(options, config.runtime.mode),
+        cli_has_explicit_models(options),
+    );
     resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(options)?;
     tracing::debug!(
