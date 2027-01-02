@@ -22,36 +22,39 @@ enum ExclusiveGpuHandoffWarning {
 }
 
 impl ExclusiveGpuHandoffWarning {
-    fn log(&self) {
+    fn message(&self) -> String {
         match self {
-            Self::CliModelsDisableLifecycle { plugins } => {
-                tracing::warn!(
-                    plugins = %plugins.join(", "),
-                    "exclusive_gpu is enabled on plugin(s), but explicit CLI --model/--gguf \
-                     options (or an auto-selected startup model) disable on-demand native model \
-                     lifecycle; native models will stay resident during plugin requests. Move \
-                     native models into [[models]] with [models.lifecycle] load = \"on_demand\" \
-                     to enable automatic VRAM handoff"
-                );
-            }
+            Self::CliModelsDisableLifecycle { plugins } => format!(
+                "exclusive_gpu is enabled on plugin(s) ({}), but explicit CLI --model/--gguf \
+                 options (or an auto-selected startup model) disable on-demand native model \
+                 lifecycle; native models will stay resident during plugin requests. Move native \
+                 models into [[models]] with [models.lifecycle] load = \"on_demand\" to enable \
+                 automatic VRAM handoff",
+                plugins.join(", ")
+            ),
             Self::UnmanagedNativeModels {
                 plugins,
                 unmanaged_native_models,
-            } => {
-                tracing::warn!(
-                    plugins = %plugins.join(", "),
-                    unmanaged_native_models = %unmanaged_native_models.join(", "),
-                    "exclusive_gpu is enabled on plugin(s), but native model(s) are not managed \
-                     by on-demand lifecycle and will stay resident during plugin requests; set \
-                     [models.lifecycle] load = \"on_demand\" (with unique model names) to enable \
-                     automatic VRAM handoff"
-                );
-            }
+            } => format!(
+                "exclusive_gpu is enabled on plugin(s) ({}), but native model(s) ({}) are not \
+                 managed by on-demand lifecycle and will stay resident during plugin requests; \
+                 set [models.lifecycle] load = \"on_demand\" (with unique model names) to enable \
+                 automatic VRAM handoff",
+                plugins.join(", "),
+                unmanaged_native_models.join(", ")
+            ),
         }
+    }
+
+    fn emit(&self) {
+        let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
+            message: self.message(),
+            context: Some("plugins".to_string()),
+        });
     }
 }
 
-/// Log a startup warning when enabled `exclusive_gpu = true` plugins have
+/// Emit a startup warning when enabled `exclusive_gpu = true` plugins have
 /// resident native models that `NativeModelLifecycle` will not evict.
 pub(in crate::runtime) fn warn_exclusive_gpu_handoff(
     config: &MeshConfig,
@@ -61,7 +64,7 @@ pub(in crate::runtime) fn warn_exclusive_gpu_handoff(
     if let Some(warning) =
         exclusive_gpu_handoff_warning(config, effective_mode, cli_has_explicit_models)
     {
-        warning.log();
+        warning.emit();
     }
 }
 
@@ -328,5 +331,24 @@ model = "Qwen3-4B-Q4_K_M"
             exclusive_gpu_handoff_warning(&config, RuntimeMode::OnDemand, false),
             None
         );
+    }
+
+    #[test]
+    fn warning_messages_include_plugin_and_model_names() {
+        let cli_warning = ExclusiveGpuHandoffWarning::CliModelsDisableLifecycle {
+            plugins: vec!["gpu-worker".to_owned()],
+        };
+        let cli_msg = cli_warning.message();
+        assert!(cli_msg.contains("gpu-worker"));
+        assert!(cli_msg.contains("load = \"on_demand\""));
+
+        let unmanaged_warning = ExclusiveGpuHandoffWarning::UnmanagedNativeModels {
+            plugins: vec!["gpu-worker".to_owned()],
+            unmanaged_native_models: vec!["Qwen3-4B-Q4_K_M".to_owned()],
+        };
+        let unmanaged_msg = unmanaged_warning.message();
+        assert!(unmanaged_msg.contains("gpu-worker"));
+        assert!(unmanaged_msg.contains("Qwen3-4B-Q4_K_M"));
+        assert!(unmanaged_msg.contains("load = \"on_demand\""));
     }
 }
